@@ -253,7 +253,8 @@ def transfer_proxy(learner: dict, quiz: list[dict]) -> float:
 def run_session(policy_name: str, bank: list[dict], state: dict,
                 learner: dict, now: float, budget_minutes: float,
                 seed: int, samples: int = 1000,
-                quiz: list[dict] | None = None) -> dict:
+                quiz: list[dict] | None = None,
+                pick_fn=None) -> dict:
     """One simulated session under one policy.
 
     Picks from the live eligible set until the budget is spent or
@@ -262,6 +263,15 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
     real overspend, not a different draw. The state and learner are
     copied first, so one policy's session never moves another's
     starting point. Returns the session report.
+
+    ``pick_fn`` overrides the picker, with the same call shape as
+    ``grindbandit.policies.time_aware.pick``: (name, candidates,
+    state, now, remaining budget, seed, samples). It defaults to
+    that picker, so existing callers are unaffected; the GB18
+    comparison passes a dispatcher that also routes the simpler
+    baselines. The report carries the session solve rate alongside
+    the transfer proxy, so paired delayed retention and solve
+    outcomes are both available to the comparison.
     """
     state = copy.deepcopy(state)
     learner = copy.deepcopy(learner)
@@ -271,14 +281,17 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
                  for p in bank}
     if quiz is None:
         quiz = quiz_set(bank, state)
+    if pick_fn is None:
+        pick_fn = ta.pick
     spent = 0.0
     picks: list[int] = []
+    n_solved = 0
     step = 0
     while spent < budget_minutes and step < _MAX_PICKS_PER_SESSION:
         cands, _ = select_candidates(bank, state, now)
         if not cands:
             break
-        picked = ta.pick(policy_name, cands, state, now,
+        picked = pick_fn(policy_name, cands, state, now,
                          budget_minutes - spent, seed=seed + step,
                          samples=samples)
         if picked is None:
@@ -288,6 +301,8 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
         mean = sum(learner["mastery"][t] for t in picked["topics"]) \
             / len(picked["topics"])
         solved = rng.random() < solve_probability(mean, picked["difficulty"])
+        if solved:
+            n_solved += 1
         _log_attempt(state, picked, solved, int(round(true_min)), now,
                      attempt_id=f"att-sim-s{seed}-{step}")
         apply_learning(learner, picked, solved)
@@ -305,6 +320,8 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
         "overrun_minutes": max(0.0, spent - budget_minutes),
         "n_picks": len(picks),
         "picks": picks,
+        "n_solved": n_solved,
+        "solve_rate": (n_solved / len(picks)) if picks else 0.0,
         "hard_share": (hard / len(picks)) if picks else 0.0,
         "topics_covered": len(covered),
         "transfer_proxy": transfer_proxy(learner, scored_quiz),

@@ -377,6 +377,47 @@ here is promoted. Run it with `python -m
 grindbandit.research.evaluate_policies --state PATH` (or `--demo`
 for the scripted history, plus `--simulate` for the comparison).
 
+### Simpler-policy challengers and the complexity gate
+
+A contextual bandit is not automatically preferable to a well-tuned
+simpler scheduler, so LinTS is also challenged by five predeclared
+baselines in `src/grindbandit/research/baselines.py`, compared in
+`src/grindbandit/research/compare_policies.py` on the same GB5
+scenario machinery: seeded uniform eligible choice,
+least-recently-practiced, lowest-mastery, fixed spaced repetition
+(a 1, 3, 7, 14, 30 day ladder by consecutive solves, falling back
+to least-recently-practiced when no review is due), and
+noncontextual Thompson sampling (one Beta per topic from logged
+solve outcomes only, no context features). All six policies share
+identical eligible sets, attempt budget, topic coverage, novelty,
+and simulation seeds, and the comparison reports paired delayed
+retention (transfer proxy) and solve outcomes with paired bootstrap
+95 percent intervals over at least 20 seeded worlds. The complexity
+gate keeps LinTS only when its paired transfer advantage over the
+best simpler policy has an interval entirely above zero at a
+majority of budgets; otherwise the simpler policy is retained.
+
+The measured result is an honest null. At 20 replications, seed 7,
+transfer is 0.7370, 0.7372, and 0.7379 for LinTS at 15, 30, and 60
+minutes, and every baseline sits within 0.002 of it: least-recent is
+closest (-0.0001, -0.0002, +0.0005, all intervals including zero),
+noncontextual Thompson sampling falls furthest at 60 minutes
+(-0.0019, interval entirely below zero), and uniform, lowest-mastery,
+and spaced repetition sit between -0.0009 and +0.0002. The verdict is
+RETAIN_SIMPLER with least-recent as the best simpler policy and no
+simpler challenger, and the same verdict holds at seed 11 (best
+simpler uniform). The simpler policies solve more often inside the
+session (up to 0.75 against 0.63 for LinTS at 15 minutes) because
+they pick easier problems, but that does not carry over to delayed
+transfer, which is the outcome the gate judges. Every policy
+overruns the stated budget on average in this world, including
+LinTS (12.82, 12.31, and 14.36 minutes), and the 15-minute
+starvation flag catches uniform, least-recent, and spaced
+repetition picking no Hard problems. On real data the verdict is
+NOT IDENTIFIABLE, and no causal lift is estimated from historical
+logs, which were nonrandom self-selection. Run it with `python -m
+grindbandit.research.compare_policies`.
+
 ## Honest limits
 
 - The reward is model-derived, not a measured learning outcome.
