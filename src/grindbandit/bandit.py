@@ -70,6 +70,16 @@ REVIEW_INTERVAL_DAYS = 7.0
 # Monte Carlo draws used to estimate per-candidate selection probabilities.
 PROBABILITY_SAMPLES = 10_000
 
+# Rows of sampled thetas scored per chunk in
+# estimate_selection_probabilities_with_error. One chunk's score matrix
+# is 2,000 x candidates float64 (about 3.5 MB at the full 218-candidate
+# bank), against about 17 MB for the whole 10,000-row matrix. Smaller
+# chunks were measured and cost real time in per-call BLAS overhead
+# (1,000-row chunks run about 1 ms slower per estimate than the full
+# matrix on this machine); 2,000 rows keeps most of the memory saving
+# for about half a millisecond.
+_SCORE_CHUNK_ROWS = 2_000
+
 # Posterior draws used to report the uncertainty of an explanation's
 # sampled score. At least 1,000 by contract; 10,000 matches the
 # selection-probability estimates and keeps the reported spread stable.
@@ -108,10 +118,23 @@ def review_interval_days(state: dict) -> float:
                                               REVIEW_INTERVAL_DAYS))
 
 
-def _context(problem: dict, state: dict, now: float, version: str) -> np.ndarray:
+def _context(problem: dict, state: dict, now: float, version: str,
+             mastery_by_topic: dict | None = None) -> np.ndarray:
     from . import mastery as mst
 
-    tm = {t: mst.mean(state, t, now) for t in problem["topics"]}
+    if mastery_by_topic is None:
+        tm = {t: mst.mean(state, t, now) for t in problem["topics"]}
+    else:
+        # Reuse the caller-supplied per-topic mastery snapshot. Topics
+        # missing from it are computed the same way as always, so the
+        # result is identical to computing every topic fresh; this only
+        # avoids recomputing the same decayed mastery once per problem
+        # that shares the topic.
+        tm = {
+            t: mastery_by_topic[t] if t in mastery_by_topic
+            else mst.mean(state, t, now)
+            for t in problem["topics"]
+        }
     ms = list(tm.values())
     gap_min = 1.0 - min(ms)
     gap_mean = 1.0 - sum(ms) / len(ms)
@@ -137,13 +160,15 @@ def _context(problem: dict, state: dict, now: float, version: str) -> np.ndarray
     return np.array([gap_min, gap_mean, dmatch, recency, 1.0])
 
 
-def context(problem: dict, state: dict, now: float) -> np.ndarray:
-    return _context(problem, state, now, FEATURE_VERSION)
+def context(problem: dict, state: dict, now: float,
+            mastery_by_topic: dict | None = None) -> np.ndarray:
+    return _context(problem, state, now, FEATURE_VERSION, mastery_by_topic)
 
 
-def context_v1(problem: dict, state: dict, now: float) -> np.ndarray:
+def context_v1(problem: dict, state: dict, now: float,
+               mastery_by_topic: dict | None = None) -> np.ndarray:
     """The context-v1 layout, preserved so v1 records stay interpretable."""
-    return _context(problem, state, now, FEATURE_VERSION_V1)
+    return _context(problem, state, now, FEATURE_VERSION_V1, mastery_by_topic)
 
 
 def get_posterior(state: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -165,9 +190,47 @@ def observe(state: dict, x: np.ndarray, reward: float) -> None:
     state["bandit"]["prec"] = prec_new.tolist()
 
 
-def sample_theta(state: dict, seed: int | None = None) -> np.ndarray:
+def posterior_covariance(state: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Returns (mean, covariance) of the current posterior.
+
+    The covariance is the inverse of the stored precision, computed
+    once so a caller that draws several times from the same posterior
+    can reuse the exact same array instead of inverting again. The
+    draws themselves still go through ``rng.multivariate_normal`` on
+    this covariance: the recorded seed/pick/replay invariants pin the
+    exact draws, so the factorization is not swapped for a Cholesky
+    factor here (it differs in the last ulp and would move the picks).
+    Where a Cholesky factor is mathematically equivalent and no draw
+    depends on it, see ``posterior_cholesky``.
+    """
     mean, prec = get_posterior(state)
-    cov = np.linalg.inv(prec)
+    return mean, np.linalg.inv(prec)
+
+
+def posterior_cholesky(state: dict) -> np.ndarray:
+    """Cholesky factor L of the posterior covariance, so cov = L L^T.
+
+    Used where a quadratic form in the covariance is needed without
+    drawing from it: with d a fixed vector, d^T cov d = ||L^T d||^2,
+    which stays accurate when the posterior concentrates and the
+    explicit quadratic form loses precision. Raises LinAlgError when
+    the covariance is not positive definite.
+    """
+    _, cov = posterior_covariance(state)
+    return np.linalg.cholesky(cov)
+
+
+def sample_theta(state: dict, seed: int | None = None,
+                 cov: np.ndarray | None = None) -> np.ndarray:
+    """Draw one theta from the posterior.
+
+    ``cov`` may carry a covariance already computed for this posterior
+    (see ``posterior_covariance``); it must be the exact inverse of the
+    stored precision, so the draw is identical to computing it here.
+    """
+    mean, prec = get_posterior(state)
+    if cov is None:
+        cov = np.linalg.inv(prec)
     rng = np.random.default_rng(seed)
     return rng.multivariate_normal(mean, cov)
 
@@ -197,7 +260,18 @@ def analytic_pair_selection_probability(
     sigma = np.asarray(cov, dtype=float)
     d = np.asarray(x1, dtype=float) - np.asarray(x2, dtype=float)
     mean_diff = float(mu @ d)
-    var = float(d @ sigma @ d)
+    # Variance of the score difference via the Cholesky factor of the
+    # covariance, ||L^T d||^2, rather than the explicit quadratic form
+    # d^T Sigma d: the two are mathematically equal, and the factored
+    # form stays accurate when the posterior concentrates. A covariance
+    # that is not positive definite (the degenerate zero-variance
+    # cases) falls back to the quadratic form, which is exactly zero
+    # there and keeps the stable branches below.
+    try:
+        factor = np.linalg.cholesky(sigma)
+        var = float(np.sum((factor.T @ d) ** 2))
+    except np.linalg.LinAlgError:
+        var = float(d @ sigma @ d)
     if var <= 0.0:
         if mean_diff > 0.0:
             return 1.0
@@ -212,6 +286,7 @@ def estimate_selection_probabilities_with_error(
     contexts: list[np.ndarray],
     seed: int,
     samples: int = PROBABILITY_SAMPLES,
+    cov: np.ndarray | None = None,
 ) -> tuple[list[float], list[float]]:
     """Monte Carlo selection probabilities plus a separate error estimate.
 
@@ -228,12 +303,22 @@ def estimate_selection_probabilities_with_error(
     when a raw win frequency is pinned at 0 or 1.
     """
     mean, prec = get_posterior(state)
-    cov = np.linalg.inv(prec)
+    if cov is None:
+        cov = np.linalg.inv(prec)
     rng = np.random.default_rng(seed)
     thetas = rng.multivariate_normal(mean, cov, size=samples)
     X = np.asarray(contexts, dtype=float)
-    winners = np.argmax(thetas @ X.T, axis=1)
-    counts = np.bincount(winners, minlength=len(contexts)).astype(float)
+    # Score in row chunks instead of materializing the whole
+    # (samples x candidates) matrix at once: with 10,000 draws against
+    # 218 candidates the full matrix is ~17 MB of float64, while the
+    # draws themselves are 0.4 MB. Each row's argmax depends only on
+    # that row, so chunking changes no winner and no count; the draws
+    # still come from one multivariate_normal call on the same seed,
+    # so the estimates are identical to the unchunked computation.
+    counts = np.zeros(len(contexts), dtype=float)
+    for start in range(0, samples, _SCORE_CHUNK_ROWS):
+        winners = np.argmax(thetas[start:start + _SCORE_CHUNK_ROWS] @ X.T, axis=1)
+        counts += np.bincount(winners, minlength=len(contexts))
     raw = counts / samples
     probs = ((counts + 1.0) / (samples + len(contexts))).tolist()
     ses = np.sqrt(raw * (1.0 - raw) / samples).tolist()
@@ -245,6 +330,7 @@ def estimate_selection_probabilities(
     contexts: list[np.ndarray],
     seed: int,
     samples: int = PROBABILITY_SAMPLES,
+    cov: np.ndarray | None = None,
 ) -> list[float]:
     """Monte Carlo estimate of each candidate's probability of being picked.
 
@@ -260,7 +346,7 @@ def estimate_selection_probabilities(
     exact two-candidate value, see analytic_pair_selection_probability.
     """
     probs, _ = estimate_selection_probabilities_with_error(
-        state, contexts, seed, samples
+        state, contexts, seed, samples, cov=cov
     )
     return probs
 
@@ -290,21 +376,38 @@ def build_recommendation(
     from . import mastery as mst
 
     ordered = sorted(candidates, key=lambda p: p["id"])
-    contexts = [context(p, state, now) for p in ordered]
+    # One mastery snapshot for the whole recommendation: every
+    # candidate context and the explanation read the same per-topic
+    # values, computed once instead of once per problem sharing the
+    # topic. The snapshot is read-only here; the state is not mutated
+    # while the recommendation is built, so the values are the same as
+    # computing them fresh for each problem.
+    topic_names = sorted({t for p in ordered for t in p["topics"]})
+    mastery_by_topic = {t: mst.mean(state, t, now) for t in topic_names}
+    contexts = [context(p, state, now, mastery_by_topic) for p in ordered]
+    # One posterior covariance for the pick draw and the explanation
+    # uncertainty, which both draw from this same posterior, so
+    # inverting the precision twice is redundant. The array is reused
+    # as-is, so both draws are identical to inverting again at each
+    # site. The probability estimator is called without it on purpose:
+    # it keeps its own inversion so it stays replaceable (its callers
+    # may mock it, and a mocked estimator must never change the pick),
+    # and a 5x5 inversion is not a measured bottleneck.
+    mean, prec = get_posterior(state)
+    cov = np.linalg.inv(prec)
     estimate_seed = (int(seed) + 1) % (2**63)
     probs = estimate_selection_probabilities(
         state, contexts, seed=estimate_seed, samples=samples
     )
-    theta = sample_theta(state, seed=seed)
+    theta = sample_theta(state, seed=seed, cov=cov)
     scores = [score(theta, x) for x in contexts]
     winner = min(range(len(ordered)), key=lambda i: (-scores[i], ordered[i]["id"]))
-    mean, prec = get_posterior(state)
     explanation_seed = (int(seed) + 2) % (2**63)
     explanation = explain_sampled(
-        ordered[winner], state, now, theta, uncertainty_seed=explanation_seed
+        ordered[winner], state, now, theta, uncertainty_seed=explanation_seed,
+        mastery_by_topic=mastery_by_topic, cov=cov,
     )
 
-    topic_names = sorted({t for p in ordered for t in p["topics"]})
     topics_snapshot = {}
     for t in topic_names:
         info = state.get("topics", {}).get(t, {})
@@ -312,7 +415,7 @@ def build_recommendation(
             "alpha": info.get("alpha", 1.0),
             "beta": info.get("beta", 1.0),
             "last_ts": info.get("last_ts"),
-            "mastery": mst.mean(state, t, now),
+            "mastery": mastery_by_topic[t],
         }
 
     record = {
@@ -416,6 +519,8 @@ def explain_sampled(
     theta: np.ndarray,
     uncertainty_seed: int = 0,
     uncertainty_samples: int = EXPLANATION_UNCERTAINTY_SAMPLES,
+    mastery_by_topic: dict | None = None,
+    cov: np.ndarray | None = None,
 ) -> dict:
     """Explain a pick from the sampled theta that actually drove it.
 
@@ -433,7 +538,7 @@ def explain_sampled(
     from . import mastery as mst
 
     theta = np.asarray(theta, dtype=float)
-    x = context(problem, state, now)
+    x = context(problem, state, now, mastery_by_topic)
     contributions = {
         name: float(theta[i] * x[i]) for i, name in enumerate(FEATURES[:4])
     }
@@ -442,7 +547,8 @@ def explain_sampled(
     driver = FEATURES[int(np.argmax(theta[:4] * x[:4]))]
 
     mean, prec = get_posterior(state)
-    cov = np.linalg.inv(prec)
+    if cov is None:
+        cov = np.linalg.inv(prec)
     rng = np.random.default_rng(uncertainty_seed)
     thetas = rng.multivariate_normal(mean, cov, size=uncertainty_samples)
     scores = thetas @ x
@@ -458,7 +564,11 @@ def explain_sampled(
     }
     exploration = sd >= EXPLORATION_SCORE_SD
 
-    tm = {t: mst.mean(state, t, now) for t in problem["topics"]}
+    tm = {
+        t: mastery_by_topic[t] if mastery_by_topic is not None and t in mastery_by_topic
+        else mst.mean(state, t, now)
+        for t in problem["topics"]
+    }
     weak = weakest_topic(problem, tm)
     lines = [f"weakest topic here: {weak} (modeled mastery {tm[weak]:.0%})"]
 
@@ -505,6 +615,8 @@ def explain(
     theta: np.ndarray,
     uncertainty_seed: int = 0,
     uncertainty_samples: int = EXPLANATION_UNCERTAINTY_SAMPLES,
+    mastery_by_topic: dict | None = None,
+    cov: np.ndarray | None = None,
 ) -> list[str]:
     """Human readable reasons, from the sampled theta that drove the pick.
 
@@ -514,5 +626,6 @@ def explain(
     explanation lines instead, so the shown text is exactly the logged one.
     """
     return explain_sampled(
-        problem, state, now, theta, uncertainty_seed, uncertainty_samples
+        problem, state, now, theta, uncertainty_seed, uncertainty_samples,
+        mastery_by_topic=mastery_by_topic, cov=cov,
     )["lines"]
