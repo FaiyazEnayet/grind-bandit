@@ -160,6 +160,32 @@ posterior (10,000 resamples on a separate RNG stream, add-one
 smoothed): they say how likely the model was to pick each problem,
 nothing more.
 
+### Throughput
+
+`bench/benchmark_recommendation.py` measures one recommendation on
+four synthetic engine fixtures (empty, moderate, and
+near-exhausted histories, plus a full 218-candidate set), reporting
+median and p95 wall time, peak heap, bytes per recommendation
+record, and the condition number of the posterior precision. The
+numbers are reported as measured, with no threshold. The two
+10,000-draw Monte Carlo passes dominate the time, and their exact
+draws are pinned by the replay invariants above, so they are not
+reworked: a recommendation takes about 9 ms at the full bank. The
+measured improvement is peak heap, from about 18 MB to about 4 MB:
+the estimator scores the draws in 2,000-row chunks instead of
+materializing the whole 10,000 by 218 score matrix, one posterior
+covariance is computed per recommendation instead of inverting the
+precision three times, and per-topic mastery is computed once per
+recommendation instead of once per problem sharing the topic. The
+estimator scores each distinct context once and assigns the win to
+the lowest-index candidate carrying it, so tied candidates resolve
+by lowest id exactly as the pick does; without that, a last-ulp
+difference in the score matrix could hand a tied row to a
+higher-index sibling. Picks,
+probability estimates, and record sizes are identical before and
+after, pinned by `tests/test_numerics.py` against values recorded
+on the pre-change engine.
+
 ## Eligibility and spaced review
 
 A problem is eligible when it is new practice (never solved, and
