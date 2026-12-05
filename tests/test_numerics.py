@@ -22,16 +22,19 @@ chunks the score matrix is at most about 3.5 MB at the full bank,
 so a single full-candidate recommendation must stay well under
 10 MB of traced peak heap, against about 18 MB before chunking.
 
-One deliberate looseness: the probability and chunking comparisons
-below use tolerances, not exact equality. The estimates are Monte
-Carlo with a standard error near 0.005, and the score matrix is a
-BLAS matmul whose summation order can differ in the last ulp across
-CPUs, which can flip a handful of near-tie rows out of 10,000. The
-tolerances (5e-4 on a probability, 10 rows on a win count, 256 bytes
-on a record) are far tighter than the Monte Carlo error, so they
-still pin the estimator's behavior, while an exact pin would fail on
-a machine whose BLAS picks a different kernel. Picks stay exact:
-they come from one sampled draw with ties broken by lowest id.
+One deliberate looseness: the probability and record-size
+comparisons below use tolerances, not exact equality. The estimates
+are Monte Carlo with a standard error near 0.005, and the record
+embeds probabilities as decimal text, so a last-ulp difference in a
+matmul can change a digit's length. The tolerances (5e-4 on a
+probability, 256 bytes on a record) are far tighter than the Monte
+Carlo error, so they still pin the estimator's behavior. The
+chunked-vs-full-matrix comparison, by contrast, is exact: the
+estimator scores distinct contexts only and resolves ties by
+lowest id, and on these fixtures the gap between distinct contexts
+is at least ~1e-6 while the 5-term dot error is ~1e-15, so no BLAS
+summation order can flip a winner. Picks stay exact: they come
+from one sampled draw with ties broken by lowest id.
 """
 
 import json
@@ -139,12 +142,22 @@ def test_chunked_scoring_counts_match_full_matrix(fixture):
     contexts = [bandit.context(p, state, NOW) for p in candidates]
     X = np.asarray(contexts, dtype=float)
     mean, cov = bandit.posterior_covariance(state)
+    # Lowest index carrying each distinct context, and each
+    # candidate's distinct-context id: the documented tie-break, so
+    # the reference resolves tied rows the same way the estimator
+    # now does.
+    _, first_idx, inverse = np.unique(
+        X, axis=0, return_index=True, return_inverse=True
+    )
     for seed in (0, 7, 8, 42):
         rng = np.random.default_rng(seed)
         thetas = rng.multivariate_normal(mean, cov, size=bandit.PROBABILITY_SAMPLES)
-        # Reference: one unchunked score matrix, as the v1 code did.
+        # Reference: one unchunked score matrix, as the v1 code did,
+        # with each row's win assigned to the lowest-index candidate
+        # carrying the winning context.
+        winners = np.argmax(thetas @ X.T, axis=1)
         full = np.bincount(
-            np.argmax(thetas @ X.T, axis=1), minlength=len(contexts)
+            first_idx[inverse[winners]], minlength=len(contexts)
         ).astype(float)
         probs, _ = bandit.estimate_selection_probabilities_with_error(
             state, contexts, seed=seed
@@ -154,11 +167,18 @@ def test_chunked_scoring_counts_match_full_matrix(fixture):
         chunked_counts = np.rint(
             np.asarray(probs) * (bandit.PROBABILITY_SAMPLES + len(contexts)) - 1.0
         )
-        # A handful of rows may differ, not thousands: chunked and
-        # full-matrix gemms can sum a 5-term dot in a different order
-        # on different BLAS kernels, flipping only near-tie rows.
-        assert np.all(np.abs(chunked_counts - full) <= 10)
-        assert abs(chunked_counts.sum() - full.sum()) <= 10
+        # Exact equality, not a tolerance: the estimator scores
+        # distinct contexts only, and on these fixtures the gap
+        # between distinct contexts is at least ~1e-6 while the
+        # 5-term dot error is ~1e-15, so no BLAS summation order can
+        # flip a winner. A failure here is a real chunking bug, not
+        # numerical noise. (An earlier version of this test allowed
+        # 10 rows: every row is an exact tie inside the winning
+        # context group on these fixtures, and CI's BLAS handed up
+        # to 20 tied rows to a higher-index sibling between the
+        # chunked and full-matrix GEMMs.)
+        assert np.array_equal(chunked_counts, full)
+        assert chunked_counts.sum() == full.sum() == bandit.PROBABILITY_SAMPLES
 
 
 def test_reused_mastery_snapshot_builds_identical_contexts(fixture):

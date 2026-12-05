@@ -176,7 +176,12 @@ the estimator scores the draws in 2,000-row chunks instead of
 materializing the whole 10,000 by 218 score matrix, one posterior
 covariance is computed per recommendation instead of inverting the
 precision three times, and per-topic mastery is computed once per
-recommendation instead of once per problem sharing the topic. Picks,
+recommendation instead of once per problem sharing the topic. The
+estimator scores each distinct context once and assigns the win to
+the lowest-index candidate carrying it, so tied candidates resolve
+by lowest id exactly as the pick does; without that, a last-ulp
+difference in the score matrix could hand a tied row to a
+higher-index sibling. Picks,
 probability estimates, and record sizes are identical before and
 after, pinned by `tests/test_numerics.py` against values recorded
 on the pre-change engine.

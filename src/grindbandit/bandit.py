@@ -308,17 +308,34 @@ def estimate_selection_probabilities_with_error(
     rng = np.random.default_rng(seed)
     thetas = rng.multivariate_normal(mean, cov, size=samples)
     X = np.asarray(contexts, dtype=float)
+    # Collapse bitwise-identical context rows before scoring. In exact
+    # arithmetic identical contexts score identically, so the win
+    # belongs to the lowest-index candidate carrying that context,
+    # which is the documented tie-break (ties resolve by lowest id,
+    # as in the pick itself). Without this, a 1-ulp BLAS rounding
+    # difference between the 2,000-row chunk GEMM and the full-matrix
+    # GEMM can hand a tied row to a higher-index sibling: on the
+    # fixtures every row is an exact tie inside the winning group
+    # (with an empty history only two distinct contexts cover all 218
+    # candidates), while the gap between distinct contexts is at
+    # least ~1e-6, ten orders of magnitude above the dot-product
+    # error, so scoring distinct contexts makes chunked and
+    # full-matrix agree exactly on any BLAS.
+    distinct, first_idx = np.unique(X, axis=0, return_index=True)
     # Score in row chunks instead of materializing the whole
-    # (samples x candidates) matrix at once: with 10,000 draws against
-    # 218 candidates the full matrix is ~17 MB of float64, while the
-    # draws themselves are 0.4 MB. Each row's argmax depends only on
-    # that row, so chunking changes no winner and no count; the draws
-    # still come from one multivariate_normal call on the same seed,
-    # so the estimates are identical to the unchunked computation.
+    # (samples x distinct-contexts) matrix at once: with 10,000 draws
+    # against 218 candidates the full matrix is ~17 MB of float64,
+    # while the draws themselves are 0.4 MB. Each row's argmax depends
+    # only on that row, so chunking changes no winner and no count;
+    # the draws still come from one multivariate_normal call on the
+    # same seed, so the estimates are identical to the unchunked
+    # computation.
     counts = np.zeros(len(contexts), dtype=float)
     for start in range(0, samples, _SCORE_CHUNK_ROWS):
-        winners = np.argmax(thetas[start:start + _SCORE_CHUNK_ROWS] @ X.T, axis=1)
-        counts += np.bincount(winners, minlength=len(contexts))
+        winners = np.argmax(
+            thetas[start:start + _SCORE_CHUNK_ROWS] @ distinct.T, axis=1
+        )
+        counts += np.bincount(first_idx[winners], minlength=len(contexts))
     raw = counts / samples
     probs = ((counts + 1.0) / (samples + len(contexts))).tolist()
     ses = np.sqrt(raw * (1.0 - raw) / samples).tolist()
