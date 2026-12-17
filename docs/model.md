@@ -486,6 +486,64 @@ success is not human efficacy, and nothing here activates by
 default or promotes a policy. Run it with
 `python -m grindbandit.research.student_sim`.
 
+## Decision quality guardrails (research only)
+
+`src/grindbandit/research/guardrails.py` measures whether a policy
+keeps serving the whole bank or quietly narrows to easy,
+high-frequency tags. The metrics and diagnostic flags were
+pre-registered in the GB21 issue before any result was measured:
+distinct topics attempted and coverage of the 27-topic universe,
+maximum days without practice by topic over the window, the
+fraction of eligible Hard exposure and eligible rare-topic
+exposure (a rare topic is carried by at most 5 of the 218 bank
+problems; six topics qualify), repeated problem-family rate,
+acceptance and completion rates where recorded, and model
+calibration by difficulty and by rare versus common topic where
+solve predictions are recorded. A metric whose fields were never
+recorded reports not_measured instead of a fabricated denominator.
+Observed metrics require real logs: with no real log supplied,
+observed guardrails are not_measured, and scripted history is
+never presented as observed. Session reports from
+`research/policy_comparison.py` now carry one guardrail event per
+pick so the same metrics score any simulated session.
+
+Measured in simulation over 20 seeded 28-day trajectories per
+policy at a 60-minute daily budget, production LinTS covers all
+27 topics on average, takes Hard problems on 0.121 of steps where
+Hard was eligible and rare-topic problems on 0.238 of steps where
+one was eligible, and still leaves some topic over the
+pre-registered 14-day starvation ceiling in 12 of 20 trajectories
+(mean maximum gap 15.8 days), which is exactly the pattern a
+proxy average would hide. The guardrails also separate the
+shadow policies where it matters: shortest-duration never takes
+an eligible Hard problem (exposure 0.000), covers 0.756 of
+topics, and reaches the lowest simulated transfer proxy (0.6744
+against 0.7652 for LinTS), while cost-aware LinTS takes Hard on
+0.002 of eligible steps. The repeated-family flag fires for every
+policy at this horizon (rates 0.75 to 0.90): with about 80 to 136
+picks drawn from 29 primary families, repeats are structural, so
+the rate is read as a comparison across policies rather than a
+collapse signal on its own. Calibration gaps by difficulty
+average 0.02 to 0.12 across policies in simulation.
+
+Because the baseline diagnostics identified a starvation pattern,
+a constrained variant was run in simulation only: a 10-day
+starvation ceiling restricts picks to eligible problems touching
+a stale topic, with a 0.2 epsilon escape preserving meaningful
+randomness, under its own policy version label. In simulation it
+cuts the mean maximum gap from 15.8 to 10.6 days, clears the
+starvation flag in all 20 trajectories, raises rare-topic
+exposure from 0.238 to 0.282, and its simulated transfer
+trade-off is +0.0050 against LinTS on the same seeds, so the
+coverage gain carries no measured transfer cost inside this
+simulated world. Solve rate in simulation moves from 0.767 to
+0.735, the expected signature of serving staler topics. Every
+number in this section is measured in simulation and labeled
+simulated: none of it is an observed user outcome, nothing
+activates by default, and production selection, mastery, and
+rewards are untouched. Run it with
+`python -m grindbandit.research.guardrails`.
+
 ## Honest limits
 
 - The reward is model-derived, not a measured learning outcome.
