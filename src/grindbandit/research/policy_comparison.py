@@ -271,7 +271,13 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
     comparison passes a dispatcher that also routes the simpler
     baselines. The report carries the session solve rate alongside
     the transfer proxy, so paired delayed retention and solve
-    outcomes are both available to the comparison.
+    outcomes are both available to the comparison. The report
+    also carries one guardrail event per pick (topics, difficulty,
+    primary family, whether Hard or a rare topic was eligible at
+    that step, the modeled solve prediction, and the simulated
+    outcome), the input ``research.guardrails`` scores; rare uses
+    the same pre-registered definition there, a topic on at most
+    5 bank problems.
     """
     state = copy.deepcopy(state)
     learner = copy.deepcopy(learner)
@@ -285,12 +291,18 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
         pick_fn = ta.pick
     spent = 0.0
     picks: list[int] = []
+    events: list[dict] = []
+    families = problems.load_families()
+    topic_counts = Counter(t for prob in bank for t in prob["topics"])
+    rare = {t for t, n in topic_counts.items() if n <= 5}
     n_solved = 0
     step = 0
     while spent < budget_minutes and step < _MAX_PICKS_PER_SESSION:
         cands, _ = select_candidates(bank, state, now)
         if not cands:
             break
+        eligible_hard = any(c["difficulty"] == "Hard" for c in cands)
+        eligible_rare = any(set(c["topics"]) & rare for c in cands)
         picked = pick_fn(policy_name, cands, state, now,
                          budget_minutes - spent, seed=seed + step,
                          samples=samples)
@@ -303,6 +315,19 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
         solved = rng.random() < solve_probability(mean, picked["difficulty"])
         if solved:
             n_solved += 1
+        modeled = sum(mastery.mean(state, t, now)
+                      for t in picked["topics"]) / len(picked["topics"])
+        events.append({
+            "day": 0.0,
+            "topics": list(picked["topics"]),
+            "difficulty": picked["difficulty"],
+            "family": problems.primary_family(picked["id"], families),
+            "eligible_hard": eligible_hard,
+            "eligible_rare": eligible_rare,
+            "predicted_prob": solve_probability(
+                modeled, picked["difficulty"]),
+            "solved": solved,
+        })
         _log_attempt(state, picked, solved, int(round(true_min)), now,
                      attempt_id=f"att-sim-s{seed}-{step}")
         apply_learning(learner, picked, solved)
@@ -320,6 +345,7 @@ def run_session(policy_name: str, bank: list[dict], state: dict,
         "overrun_minutes": max(0.0, spent - budget_minutes),
         "n_picks": len(picks),
         "picks": picks,
+        "events": events,
         "n_solved": n_solved,
         "solve_rate": (n_solved / len(picks)) if picks else 0.0,
         "hard_share": (hard / len(picks)) if picks else 0.0,
