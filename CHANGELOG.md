@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Delayed-learning bandit simulator (`src/grindbandit/research/student_sim.py`, `tests/test_student_sim.py`, `docs/model.md`). Policy comparisons here run inside simulated worlds, and now the delayed-learning mechanics have a dedicated simulator with a known ground truth: stochastic simulated students with per-topic true mastery, feedback that reaches the policy only after a delay, missing outcomes that are never counted as failures, true learning rates that can drift over the horizon, and common random numbers so every policy in one seeded world faces the same student and the same noise streams. Controls (a known-truth oracle, weakest-modeled-topic, noncontextual Thompson sampling over solve outcomes, uniform choice, and a fixed-first degenerate control) are compared on cumulative pseudo-regret against the oracle expected gain and on delayed quiz accuracy after a 7-day retention delay, across a well-specified student, four misspecified students (failure teaches more than success, difficulty match does not gate learning, fast forgetting with a 3-day half-life, and drifting rates), and a deterministic-oracle limiting case. Measured in simulation over 20 seeded worlds per policy, the known rankings are recovered: well-specified mean regret is 0.0000 for the oracle, 0.1890 for weakest-modeled, 0.3238 for uniform, 0.4813 for Thompson sampling, and 0.6351 for fixed-first, with delayed quiz accuracy in simulation of 0.4575 for the oracle against 0.4125 to 0.4250 for the other controls. Weakest-modeled keeps its regret advantage over uniform in every misspecified world, and fast forgetting drops delayed quiz accuracy in simulation to about 0.26 to 0.28 for every policy. In the deterministic-oracle limiting case the known optimal policy is identified in 100 percent of the 20 seeded worlds. Every number is measured in simulation and labeled as simulation: simulator numbers are never described as observed user outcomes, simulator success is not human efficacy, and nothing activates by default. Run it with `python -m grindbandit.research.student_sim`.
+
 ## [v1.3.0] - 2026-12-11
 
 ### Added
