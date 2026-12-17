@@ -444,6 +444,48 @@ NOT IDENTIFIABLE, and no causal lift is estimated from historical
 logs, which were nonrandom self-selection. Run it with `python -m
 grindbandit.research.compare_policies`.
 
+## Delayed-learning bandit simulator (research only)
+
+`src/grindbandit/research/student_sim.py` isolates the
+delayed-learning mechanics that policy comparisons depend on:
+stochastic simulated students with per-topic true mastery,
+feedback that reaches the policy only after a delay, outcomes
+that can be missing (a missing outcome is never counted as a
+failure), true learning rates that can drift over the horizon,
+and common random numbers, so every policy in one seeded world
+faces the same student and the same noise streams. The ground
+truth is known, so controls (a known-truth oracle,
+weakest-modeled-topic, noncontextual Thompson sampling over
+solve outcomes, uniform choice, and a fixed-first degenerate
+control) are scored on cumulative pseudo-regret against the
+oracle expected gain and on delayed quiz accuracy after a
+7-day retention delay. Misspecified students break one modeled
+assumption at a time: failure teaches more than success,
+difficulty match does not gate learning, forgetting is fast
+(3-day half-life), or true rates drift until the best topic at
+the start is no longer the best at the end.
+
+Measured in simulation over 20 seeded worlds per policy, the
+known rankings are recovered: in the well-specified world mean
+regret is 0.0000 for the oracle, 0.1890 for weakest-modeled,
+0.3238 for uniform, 0.4813 for Thompson sampling, and 0.6351
+for fixed-first, with delayed quiz accuracy in simulation of
+0.4575 for the oracle against 0.4125 to 0.4250 for the other
+controls and a missing-outcome rate near the predeclared 0.10.
+Weakest-modeled keeps its regret advantage over uniform in
+every misspecified world, while fast forgetting drops delayed
+quiz accuracy in simulation to about 0.26 to 0.28 for every
+policy, showing the quiz then mostly measures forgetting. In
+the deterministic-oracle limiting case, where one topic's
+learning rate strictly dominates and the optimal policy is
+known exactly, the oracle is identified as the unique
+lowest-regret policy in 100 percent of the 20 seeded worlds.
+Every number in this section is measured in simulation:
+simulator numbers are never observed user outcomes, simulator
+success is not human efficacy, and nothing here activates by
+default or promotes a policy. Run it with
+`python -m grindbandit.research.student_sim`.
+
 ## Honest limits
 
 - The reward is model-derived, not a measured learning outcome.
