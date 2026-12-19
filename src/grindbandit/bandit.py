@@ -113,9 +113,28 @@ def weakest_topic(problem: dict, topic_mastery: dict) -> str:
 
 
 def review_interval_days(state: dict) -> float:
-    """Spaced-review interval in force for this state, in days."""
-    return float(state.get("config", {}).get("review_interval_days",
-                                              REVIEW_INTERVAL_DAYS))
+    """Spaced-review interval in force for this state, in days.
+
+    A configured value must be a positive, finite number of days.
+    Zero or a negative interval would make every solved problem due
+    for review immediately and erase the spacing the policy exists
+    to create, and a non-finite or non-numeric value would quietly
+    disable or corrupt eligibility, so each is refused by name.
+    """
+    config = state.get("config", {})
+    if not isinstance(config, dict):
+        raise ValueError(f"state config must be an object, got {config!r}")
+    value = config.get("review_interval_days", REVIEW_INTERVAL_DAYS)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"config review_interval_days must be a positive number "
+            f"of days, got {value!r}")
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(
+            f"config review_interval_days must be a positive number "
+            f"of days, got {value!r}")
+    return value
 
 
 def _context(problem: dict, state: dict, now: float, version: str,
