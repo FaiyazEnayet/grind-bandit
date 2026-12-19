@@ -15,6 +15,8 @@ attempt history stays intact in the append-only log for honest replay.
 
 from __future__ import annotations
 
+import math
+
 HALF_LIFE_DAYS = 30.0
 _SECONDS_PER_DAY = 86400.0
 
@@ -27,7 +29,31 @@ def _topic(state: dict, name: str) -> dict:
 
 
 def half_life_days(state: dict) -> float:
-    return float(state.get("config", {}).get("half_life_days", HALF_LIFE_DAYS))
+    """Mastery half-life in force for this state, in days.
+
+    A configured value must be a positive, finite number of days.
+    Zero would divide by zero in the decay weight, a negative value
+    would make idle time strengthen mastery instead of fading it,
+    and a non-finite or non-numeric value would poison every mastery
+    figure downstream, so each is refused by name instead of modeled.
+    """
+    config = state.get("config", {})
+    if not isinstance(config, dict):
+        raise ValueError(f"state config must be an object, got {config!r}")
+    return _checked_half_life(config.get("half_life_days", HALF_LIFE_DAYS))
+
+
+def _checked_half_life(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"config half_life_days must be a positive number of days, "
+            f"got {value!r}")
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(
+            f"config half_life_days must be a positive number of days, "
+            f"got {value!r}")
+    return value
 
 
 def decayed_counts(state: dict, name: str, now: float | None) -> tuple[float, float]:
@@ -87,6 +113,10 @@ def replay(entries: list[dict], upto_ts: float,
     fake: dict = {}
     if half_life_days is not None:
         fake["config"] = {"half_life_days": half_life_days}
+        # Validate up front: a replay whose entries all sit at upto_ts
+        # never decays, and an impossible half-life must still refuse
+        # rather than pass silently because it went unused.
+        _checked_half_life(half_life_days)
     for e in entries:
         if e["ts"] <= upto_ts:
             update(fake, e["topics"], e["solved"], e["ts"])

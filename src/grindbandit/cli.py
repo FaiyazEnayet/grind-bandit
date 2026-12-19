@@ -417,6 +417,25 @@ def cmd_migrate(args) -> None:
               f"{result['backup_path']}")
 
 
+def _positive_int(text: str) -> int:
+    """Argparse type for durations that must be at least 1.
+
+    An attempt cannot take zero or negative minutes and a review
+    cannot span zero or negative weeks. Refusing at parse time keeps
+    impossible values out of the attempt log and its totals, and out
+    of a review that would otherwise print an empty window as if it
+    were a real one.
+    """
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected an integer, got {text!r}")
+    if value < 1:
+        raise argparse.ArgumentTypeError(
+            f"must be at least 1, got {value}")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="grind-bandit",
                                  description="Your LeetCode grind as a contextual bandit")
@@ -429,7 +448,8 @@ def build_parser() -> argparse.ArgumentParser:
     lg = sub.add_parser("log", help="log an attempt")
     lg.add_argument("problem_id", type=int)
     lg.add_argument("result", choices=["solved", "failed"])
-    lg.add_argument("--minutes", type=int, default=30)
+    lg.add_argument("--minutes", type=_positive_int, default=30,
+                    help="attempt length in minutes (at least 1)")
     lg.add_argument("--recommendation-id", default=None,
                     help="id of the recommendation this attempt answers; "
                          "must be the latest unconsumed pick and must have "
@@ -450,7 +470,8 @@ def build_parser() -> argparse.ArgumentParser:
     st_.set_defaults(func=cmd_stats)
 
     rv = sub.add_parser("review", help="weekly mastery review")
-    rv.add_argument("--weeks", type=int, default=4)
+    rv.add_argument("--weeks", type=_positive_int, default=4,
+                    help="weeks of history to review (at least 1)")
     rv.set_defaults(func=cmd_review)
 
     ex = sub.add_parser("export", help="dump history to CSV or JSON")
