@@ -96,7 +96,7 @@ def test_export_csv_and_json(iso_state, tmp_path, capsys):
     rows = list(csv.DictReader(open(csv_out)))
     assert len(rows) == 1
     assert rows[0]["problem_id"] == "1" and rows[0]["solved"] == "True"
-    json_out = tmp_path / "state.json"
+    json_out = tmp_path / "hist.json"
     cli.main(["export", "--format", "json", "--out", str(json_out)])
     data = json.load(open(json_out))
     assert len(data["log"]) == 1
