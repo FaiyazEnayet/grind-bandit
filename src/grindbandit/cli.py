@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import secrets
 import sys
 import time
@@ -366,10 +367,36 @@ def cmd_review(args) -> None:
         print(f"  weakest now: {weak} ({after[weak]:.0%})")
 
 
+def _is_state_path(out: str) -> bool:
+    """True when an export destination is the live state file itself.
+
+    Compared after resolving both paths, so a relative spelling, a
+    `.` segment, or a symlink to the state file is caught, and the
+    check holds before the state file exists: a CSV written to that
+    path would sit where the state belongs and break every later
+    load. A hard link to the state file resolves to a different
+    path, so existing files are also compared by identity.
+    """
+    state_path = st.default_path()
+    if os.path.realpath(out) == os.path.realpath(state_path):
+        return True
+    return (os.path.exists(out) and os.path.exists(state_path)
+            and os.path.samefile(out, state_path))
+
+
 def cmd_export(args) -> None:
-    state = st.load()
     fmt = args.format
     out = args.out
+    if _is_state_path(out):
+        # Exporting over the state file destroys it: a CSV export
+        # replaces the JSON state outright, and a JSON export
+        # rewrites the live state outside the locked, atomic save
+        # path, so an interrupted write corrupts it. Refuse before
+        # anything is read or written.
+        print(f"refusing to export over the state file {out}: "
+              f"choose a different --out path", file=sys.stderr)
+        raise SystemExit(1)
+    state = st.load()
     if fmt == "json":
         with open(out, "w") as f:
             json.dump(state, f, indent=1)
