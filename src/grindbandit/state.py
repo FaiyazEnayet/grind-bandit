@@ -27,6 +27,14 @@ Persistence guarantees (GB2):
   overwriting another process's work, so two competing attempts are
   either both retained (sequential saves) or the second one gets an
   explicit conflict.
+- Read-modify-write is serialized as one unit: `locked_state` holds
+  that same lock from the load through the save, and the commands
+  that mutate state (next, log, quiz) run inside it. Locking only
+  the write would still lose updates: two commands interleaved as
+  load, load, save, save would both write successfully, with the
+  second save overwriting the first command's change. Holding the
+  lock across the whole sequence turns that silent loss into an
+  explicit conflict the second command can retry.
 - Loads validate the schema and migrate deterministically: a state
   file written by an older version gains the missing top-level keys
   with their empty defaults, in memory only, and nothing else about
@@ -46,6 +54,7 @@ Persistence guarantees (GB2):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import copy
 import fcntl
 import json
@@ -253,8 +262,7 @@ def default_path() -> str:
     )
 
 
-def load(path: str | None = None) -> dict:
-    path = path or default_path()
+def _load(path: str) -> dict:
     if os.path.exists(path):
         try:
             with open(path) as f:
@@ -267,12 +275,15 @@ def load(path: str | None = None) -> dict:
     return _blank_state()
 
 
-def save(state: dict, path: str | None = None) -> str:
-    path = path or default_path()
+def load(path: str | None = None) -> dict:
+    return _load(path or default_path())
+
+
+def _write(state: dict, path: str) -> str:
+    """Write `state` to `path` atomically. The caller holds the lock."""
     state = validate_state(migrate_state(state))
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
-    lock_file = _acquire_lock(path)
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -292,8 +303,51 @@ def save(state: dict, path: str | None = None) -> str:
                 os.unlink(tmp_path)
             except FileNotFoundError:
                 pass
-        lock_file.close()
     return path
+
+
+def save(state: dict, path: str | None = None) -> str:
+    path = path or default_path()
+    # Validate before taking the lock, so a wrongly shaped state
+    # fails by name instead of waiting on another process first.
+    state = validate_state(migrate_state(state))
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    lock_file = _acquire_lock(path)
+    try:
+        return _write(state, path)
+    finally:
+        lock_file.close()
+
+
+@contextmanager
+def locked_state(path: str | None = None):
+    """Hold the state lock across a whole read-modify-write sequence.
+
+    Yields (state, save): the state loaded under the lock, and a
+    zero-argument save that writes that same dict back without
+    retaking the lock. Mutate the yielded dict in place and call the
+    yielded save to persist it; leaving the block without calling it
+    writes nothing, and the lock is released either way, including
+    when the block raises. A competing save or locked_state that
+    cannot take the lock within LOCK_TIMEOUT_SECONDS fails with
+    StateConflictError, so the caller can reload and retry instead
+    of silently overwriting this sequence's update. Inside the
+    block, use the yielded save rather than save() or a nested
+    locked_state(): the lock is held through a separate open file,
+    so retaking it would conflict with itself.
+    """
+    path = path or default_path()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    lock_file = _acquire_lock(path)
+    try:
+        state = _load(path)
+
+        def save_locked() -> str:
+            return _write(state, path)
+
+        yield state, save_locked
+    finally:
+        lock_file.close()
 
 
 def migrate_file(path: str) -> dict:

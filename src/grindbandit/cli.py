@@ -106,151 +106,151 @@ def select_candidates(bank: list[dict], state: dict, now: float):
 
 
 def cmd_next(args) -> None:
-    state = st.load()
-    bank = problems.load()
-    now = _now()
-    cands, review_mode = select_candidates(bank, state, now)
-    if not cands:
-        # Explicit empty-set response: every problem is inside its
-        # attempt cooldown or its review interval. No pick is made and
-        # no recommendation record is appended, so the log never
-        # carries a fabricated recommendation.
-        print("No problem is eligible right now: every problem was "
-              "attempted within the last day or solved within its "
-              "review interval. Nothing was logged.")
-        return
-    # Record the seed that drives the draw. When the user does not pass
-    # one, generate it here so the logged recommendation still carries
-    # the exact seed and can be reconstructed later.
-    seed = args.seed if args.seed is not None else secrets.randbits(63)
-    policy = {
-        "review_interval_days": bandit.review_interval_days(state),
-        "attempt_cooldown_days": ATTEMPT_COOLDOWN_SECONDS / 86400.0,
-        "feature_version": bandit.FEATURE_VERSION,
-        "eligibility": assess_eligibility(bank, state, now),
-    }
-    record = bandit.build_recommendation(
-        state, cands, now, seed=seed, review_mode=review_mode, policy=policy
-    )
-    st.append_recommendation(state, record)
-    st.save(state)
-    p = problems.by_id(bank, record["selected_problem_id"])
-    print(f"#{p['id']} {p['title']} ({p['difficulty']})")
-    print(problems.url(p))
-    print(f"Topics: {', '.join(p['topics'])}")
-    if review_mode:
-        print("Note: this pick is a review. It was solved before and "
-              "its review interval has elapsed.")
-    print("Why this one:")
-    for line in record["explanation"]["lines"]:
-        print(f"  * {line}")
+    with st.locked_state() as (state, save):
+        bank = problems.load()
+        now = _now()
+        cands, review_mode = select_candidates(bank, state, now)
+        if not cands:
+            # Explicit empty-set response: every problem is inside its
+            # attempt cooldown or its review interval. No pick is made and
+            # no recommendation record is appended, so the log never
+            # carries a fabricated recommendation.
+            print("No problem is eligible right now: every problem was "
+                  "attempted within the last day or solved within its "
+                  "review interval. Nothing was logged.")
+            return
+        # Record the seed that drives the draw. When the user does not pass
+        # one, generate it here so the logged recommendation still carries
+        # the exact seed and can be reconstructed later.
+        seed = args.seed if args.seed is not None else secrets.randbits(63)
+        policy = {
+            "review_interval_days": bandit.review_interval_days(state),
+            "attempt_cooldown_days": ATTEMPT_COOLDOWN_SECONDS / 86400.0,
+            "feature_version": bandit.FEATURE_VERSION,
+            "eligibility": assess_eligibility(bank, state, now),
+        }
+        record = bandit.build_recommendation(
+            state, cands, now, seed=seed, review_mode=review_mode, policy=policy
+        )
+        st.append_recommendation(state, record)
+        save()
+        p = problems.by_id(bank, record["selected_problem_id"])
+        print(f"#{p['id']} {p['title']} ({p['difficulty']})")
+        print(problems.url(p))
+        print(f"Topics: {', '.join(p['topics'])}")
+        if review_mode:
+            print("Note: this pick is a review. It was solved before and "
+                  "its review interval has elapsed.")
+        print("Why this one:")
+        for line in record["explanation"]["lines"]:
+            print(f"  * {line}")
 
 
 def cmd_log(args) -> None:
-    state = st.load()
-    bank = problems.load()
-    p = problems.by_id(bank, args.problem_id)
-    if p is None:
-        print(f"unknown problem id: {args.problem_id}", file=sys.stderr)
-        raise SystemExit(1)
-    solved = args.result == "solved"
-    now = _now()
-    # Resolve the recommendation link before anything mutates, so a
-    # rejected id leaves the state untouched. An explicit id must name
-    # the latest unconsumed pick and must have selected this problem.
-    # Without one, the link is only inferred when the globally latest
-    # recommendation is recent, unconsumed, and selected this problem;
-    # anything else means the user chose the problem themselves and the
-    # attempt stays unlinked rather than claiming a lineage it does
-    # not have.
-    rec_id = None
-    linkage = None
-    rec_status = None
-    if args.recommendation_id is not None:
-        try:
-            st.validate_recommendation_link(state, args.recommendation_id,
-                                            p["id"])
-        except ValueError as e:
-            print(f"cannot link recommendation: {e}", file=sys.stderr)
+    with st.locked_state() as (state, save):
+        bank = problems.load()
+        p = problems.by_id(bank, args.problem_id)
+        if p is None:
+            print(f"unknown problem id: {args.problem_id}", file=sys.stderr)
             raise SystemExit(1)
-        rec_id = args.recommendation_id
-        linkage = "explicit"
-        rec_status = {"exposed": True, "accepted": True}
-    else:
-        rec = st.infer_recommendation_link(state, p["id"], now)
-        if rec is not None:
-            rec_id = rec["id"]
-            linkage = "inferred"
+        solved = args.result == "solved"
+        now = _now()
+        # Resolve the recommendation link before anything mutates, so a
+        # rejected id leaves the state untouched. An explicit id must name
+        # the latest unconsumed pick and must have selected this problem.
+        # Without one, the link is only inferred when the globally latest
+        # recommendation is recent, unconsumed, and selected this problem;
+        # anything else means the user chose the problem themselves and the
+        # attempt stays unlinked rather than claiming a lineage it does
+        # not have.
+        rec_id = None
+        linkage = None
+        rec_status = None
+        if args.recommendation_id is not None:
+            try:
+                st.validate_recommendation_link(state, args.recommendation_id,
+                                                p["id"])
+            except ValueError as e:
+                print(f"cannot link recommendation: {e}", file=sys.stderr)
+                raise SystemExit(1)
+            rec_id = args.recommendation_id
+            linkage = "explicit"
             rec_status = {"exposed": True, "accepted": True}
-    x = bandit.context(p, state, now)
-    tm = {t: mastery.mean(state, t, now) for t in p["topics"]}
-    weak = bandit.weakest_topic(p, tm)
-    before = tm[weak]
-    mastery.update(state, p["topics"], solved, now)
-    after = mastery.mean(state, weak, now)
-    reward = max(-1.0, min(1.0, after - before))
-    bandit.observe(state, x, reward)
-    entry = st.record_attempt(state, p, solved, args.minutes, reward, now,
-                              recommendation_id=rec_id,
-                              linkage_method=linkage,
-                              recommendation_status=rec_status)
-    quiz = st.schedule_delayed_quiz(state, bank, p, weak, now,
-                                    recommendation_id=rec_id,
-                                    source_attempt_id=entry["attempt_id"])
-    st.save(state)
-    print(f"logged #{p['id']} {p['title']}: {args.result} ({args.minutes} min)")
-    print(f"model-derived reward: {reward:+.3f} (change in modeled mastery "
-          f"of {weak}; computed by the model, not a measured learning gain)")
-    if rec_id is not None and linkage == "explicit":
-        print(f"linked to recommendation {rec_id} (id given explicitly)")
-    elif rec_id is not None:
-        print(f"linked to recommendation {rec_id} (inferred: it is the "
-              f"latest unconsumed pick and selected this problem)")
-    if quiz is not None:
-        due = datetime.fromtimestamp(quiz["due_ts"], tz=timezone.utc).strftime("%Y-%m-%d")
-        print(f"delayed transfer quiz scheduled for {due}: "
-              f"#{quiz['quiz_problem_id']} {quiz['quiz_title']} ({weak}). "
-              f"Its outcome is recorded separately and never feeds the model.")
-        if quiz.get("assignment", {}).get("pool_exhausted"):
-            print(f"note: no unused problem remains on {weak} (every "
-                  f"alternative has been attempted or already assigned "
-                  f"as a quiz), so this quiz reuses "
-                  f"#{quiz['quiz_problem_id']}.")
+        else:
+            rec = st.infer_recommendation_link(state, p["id"], now)
+            if rec is not None:
+                rec_id = rec["id"]
+                linkage = "inferred"
+                rec_status = {"exposed": True, "accepted": True}
+        x = bandit.context(p, state, now)
+        tm = {t: mastery.mean(state, t, now) for t in p["topics"]}
+        weak = bandit.weakest_topic(p, tm)
+        before = tm[weak]
+        mastery.update(state, p["topics"], solved, now)
+        after = mastery.mean(state, weak, now)
+        reward = max(-1.0, min(1.0, after - before))
+        bandit.observe(state, x, reward)
+        entry = st.record_attempt(state, p, solved, args.minutes, reward, now,
+                                  recommendation_id=rec_id,
+                                  linkage_method=linkage,
+                                  recommendation_status=rec_status)
+        quiz = st.schedule_delayed_quiz(state, bank, p, weak, now,
+                                        recommendation_id=rec_id,
+                                        source_attempt_id=entry["attempt_id"])
+        save()
+        print(f"logged #{p['id']} {p['title']}: {args.result} ({args.minutes} min)")
+        print(f"model-derived reward: {reward:+.3f} (change in modeled mastery "
+              f"of {weak}; computed by the model, not a measured learning gain)")
+        if rec_id is not None and linkage == "explicit":
+            print(f"linked to recommendation {rec_id} (id given explicitly)")
+        elif rec_id is not None:
+            print(f"linked to recommendation {rec_id} (inferred: it is the "
+                  f"latest unconsumed pick and selected this problem)")
+        if quiz is not None:
+            due = datetime.fromtimestamp(quiz["due_ts"], tz=timezone.utc).strftime("%Y-%m-%d")
+            print(f"delayed transfer quiz scheduled for {due}: "
+                  f"#{quiz['quiz_problem_id']} {quiz['quiz_title']} ({weak}). "
+                  f"Its outcome is recorded separately and never feeds the model.")
+            if quiz.get("assignment", {}).get("pool_exhausted"):
+                print(f"note: no unused problem remains on {weak} (every "
+                      f"alternative has been attempted or already assigned "
+                      f"as a quiz), so this quiz reuses "
+                      f"#{quiz['quiz_problem_id']}.")
 
 
 def cmd_quiz(args) -> None:
-    state = st.load()
-    quiz = st.find_delayed_quiz(state, args.quiz_id)
-    if quiz is None:
-        print(f"unknown quiz id: {args.quiz_id}", file=sys.stderr)
-        raise SystemExit(1)
-    if quiz["status"] != "pending":
-        print(f"quiz {args.quiz_id} already has a recorded outcome", file=sys.stderr)
-        raise SystemExit(1)
-    try:
-        done = st.record_delayed_outcome(
-            state, args.quiz_id, args.result == "solved", _now(),
-            allow_early=args.early,
-        )
-    except ValueError:
-        due = datetime.fromtimestamp(quiz["due_ts"], tz=timezone.utc).strftime("%Y-%m-%d")
-        print(f"quiz {args.quiz_id} is not due until {due}; an outcome "
-              f"recorded early does not measure retention after the "
-              f"delay. If the quiz was taken early on purpose, rerun "
-              f"with --early.", file=sys.stderr)
-        raise SystemExit(1)
-    st.save(state)
-    print(f"recorded delayed quiz {args.quiz_id}: {args.result}")
-    oc = done["outcome"]
-    timing_label = {"early": "early", "on_time": "on time", "late": "late"}[oc["timing"]]
-    if oc["delay_seconds"] is not None:
-        print(f"outcome timing: {timing_label} "
-              f"({oc['delay_seconds'] / 86400.0:.1f} days after the quiz "
-              f"was scheduled)")
-    else:
-        print(f"outcome timing: {timing_label}")
-    print("stored as an observational outcome only: it does not change "
-          "mastery, the bandit posterior, or any reward")
+    with st.locked_state() as (state, save):
+        quiz = st.find_delayed_quiz(state, args.quiz_id)
+        if quiz is None:
+            print(f"unknown quiz id: {args.quiz_id}", file=sys.stderr)
+            raise SystemExit(1)
+        if quiz["status"] != "pending":
+            print(f"quiz {args.quiz_id} already has a recorded outcome", file=sys.stderr)
+            raise SystemExit(1)
+        try:
+            done = st.record_delayed_outcome(
+                state, args.quiz_id, args.result == "solved", _now(),
+                allow_early=args.early,
+            )
+        except ValueError:
+            due = datetime.fromtimestamp(quiz["due_ts"], tz=timezone.utc).strftime("%Y-%m-%d")
+            print(f"quiz {args.quiz_id} is not due until {due}; an outcome "
+                  f"recorded early does not measure retention after the "
+                  f"delay. If the quiz was taken early on purpose, rerun "
+                  f"with --early.", file=sys.stderr)
+            raise SystemExit(1)
+        save()
+        print(f"recorded delayed quiz {args.quiz_id}: {args.result}")
+        oc = done["outcome"]
+        timing_label = {"early": "early", "on_time": "on time", "late": "late"}[oc["timing"]]
+        if oc["delay_seconds"] is not None:
+            print(f"outcome timing: {timing_label} "
+                  f"({oc['delay_seconds'] / 86400.0:.1f} days after the quiz "
+                  f"was scheduled)")
+        else:
+            print(f"outcome timing: {timing_label}")
+        print("stored as an observational outcome only: it does not change "
+              "mastery, the bandit posterior, or any reward")
 
 
 def _heatmap(state: dict, bank: list[dict], now: float) -> list[str]:
