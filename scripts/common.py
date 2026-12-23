@@ -62,11 +62,13 @@ def recommend(state: dict, seed: int | None = None, now: float | None = None):
 
     Uses the same eligibility policy as the CLI. When no problem is
     eligible, returns (None, [], False) instead of fabricating a pick.
+    The third return value says whether the selected pick itself is
+    a due review, not whether some other candidate was.
     """
     from grindbandit import cli
 
     now = time.time() if now is None else now
-    cands, review_mode = cli.select_candidates(BANK, state, now)
+    cands, _has_due_review = cli.select_candidates(BANK, state, now)
     if not cands:
         return None, [], False
     theta = bandit.sample_theta(state, seed=seed)
@@ -75,4 +77,8 @@ def recommend(state: dict, seed: int | None = None, now: float | None = None):
         key=lambda t: (-t[0], t[1]),
     )
     _, _, p = scored[0]
-    return p, bandit.explain(p, state, now, theta), review_mode
+    eligibility = {
+        e["problem_id"]: e for e in cli.assess_eligibility(BANK, state, now)
+    }
+    is_review = eligibility[p["id"]]["class"] == "due_review"
+    return p, bandit.explain(p, state, now, theta), is_review

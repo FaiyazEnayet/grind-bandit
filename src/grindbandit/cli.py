@@ -93,8 +93,10 @@ def assess_eligibility(bank: list[dict], state: dict, now: float) -> list[dict]:
 def select_candidates(bank: list[dict], state: dict, now: float):
     """Problems eligible under the eligibility policy, in bank order.
 
-    Returns (candidates, review_mode), where review_mode says whether
-    any candidate is a due review. The candidate set can be empty;
+    Returns (candidates, has_due_review), where has_due_review says
+    whether any candidate is a due review. It does not say the pick
+    will be a review: the selected problem's own eligibility class
+    decides that. The candidate set can be empty;
     callers handle that explicitly instead of falling back to the full
     bank, which would fabricate a pick and misreport an empty eligible
     set as everything solved.
@@ -102,15 +104,16 @@ def select_candidates(bank: list[dict], state: dict, now: float):
     entries = assess_eligibility(bank, state, now)
     by_id = {e["problem_id"]: e for e in entries}
     cands = [p for p in bank if by_id[p["id"]]["eligible"]]
-    review_mode = any(by_id[p["id"]]["class"] == "due_review" for p in cands)
-    return cands, review_mode
+    has_due_review = any(
+        by_id[p["id"]]["class"] == "due_review" for p in cands)
+    return cands, has_due_review
 
 
 def cmd_next(args) -> None:
     with st.locked_state() as (state, save):
         bank = problems.load()
         now = _now()
-        cands, review_mode = select_candidates(bank, state, now)
+        cands, has_due_review = select_candidates(bank, state, now)
         if not cands:
             # Explicit empty-set response: every problem is inside its
             # attempt cooldown or its review interval. No pick is made and
@@ -131,7 +134,8 @@ def cmd_next(args) -> None:
             "eligibility": assess_eligibility(bank, state, now),
         }
         record = bandit.build_recommendation(
-            state, cands, now, seed=seed, review_mode=review_mode, policy=policy
+            state, cands, now, seed=seed, review_mode=has_due_review,
+            policy=policy
         )
         st.append_recommendation(state, record)
         save()
@@ -139,7 +143,7 @@ def cmd_next(args) -> None:
         print(f"#{p['id']} {p['title']} ({p['difficulty']})")
         print(problems.url(p))
         print(f"Topics: {', '.join(p['topics'])}")
-        if review_mode:
+        if record["review_mode"]:
             print("Note: this pick is a review. It was solved before and "
                   "its review interval has elapsed.")
         print("Why this one:")
