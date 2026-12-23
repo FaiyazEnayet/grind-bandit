@@ -407,7 +407,13 @@ def build_recommendation(
     eligibility policy it used (see cli.assess_eligibility), the record
     also carries that policy verbatim and each candidate's eligibility
     class and reason, so the logged eligible set can be checked against
-    the candidates the policy produced.
+    the candidates the policy produced. The record's ``review_mode``
+    describes the selected pick, never the candidate pool: when a
+    policy is passed it is derived from the winner's eligibility
+    class, so a new-practice pick made while some other problem was
+    due for review is not logged as a review. The ``review_mode``
+    argument is only the fallback for policy-less records, where the
+    caller is the only source that knows what the pick was.
     """
     from . import mastery as mst
 
@@ -454,13 +460,23 @@ def build_recommendation(
             "mastery": mastery_by_topic[t],
         }
 
+    selected_review_mode = bool(review_mode)
+    if policy is not None:
+        eligibility = {
+            e["problem_id"]: e for e in policy.get("eligibility", [])
+        }
+        winner_entry = eligibility.get(ordered[winner]["id"])
+        if winner_entry is not None:
+            selected_review_mode = (
+                winner_entry.get("class") == "due_review")
+
     record = {
         "id": f"rec-{uuid.uuid4().hex[:12]}",
         "ts": now,
         "feature_version": FEATURE_VERSION,
         "feature_names": list(FEATURES),
         "seed": int(seed),
-        "review_mode": bool(review_mode),
+        "review_mode": selected_review_mode,
         "posterior": {"mean": mean.tolist(), "prec": prec.tolist()},
         "topics": topics_snapshot,
         "probability_estimate": {
@@ -563,7 +579,13 @@ def explain_sampled(
     The driver is the feature with the largest sampled contribution
     theta_i * x_i for this draw, never a posterior-mean ranking, so the
     explanation cannot credit a factor that did not drive the realized
-    draw. Contributions plus the intercept sum exactly to the sampled
+    draw. When even the largest contribution is not positive, no
+    feature pushed the score up in this draw, and the lines say so
+    with the intercept instead of crediting the least negative
+    feature. The recency line reports the stalest topic, matching
+    the context-v2 recency feature, and names never-practiced topics
+    rather than hiding them behind a fresher topic. Contributions
+    plus the intercept sum exactly to the sampled
     score. Uncertainty comes from resampling the posterior (seed
     recorded) and is reported as a model estimate, never as observed
     proficiency. A pick is labeled exploration while the posterior
@@ -609,11 +631,18 @@ def explain_sampled(
     lines = [f"weakest topic here: {weak} (modeled mastery {tm[weak]:.0%})"]
 
     lasts = [state.get("topics", {}).get(t, {}).get("last_ts") for t in problem["topics"]]
-    if all(last is None for last in lasts):
+    never = [t for t, last in zip(problem["topics"], lasts) if last is None]
+    if len(never) == len(lasts):
         lines.append("you have never practiced these topics")
+    elif never:
+        lines.append(f"never practiced: {', '.join(never)}")
     else:
-        days = min((now - last) / 86400.0 for last in lasts if last is not None)
-        lines.append(f"last touched {int(days)} days ago" if days >= 1 else "practiced today")
+        # The recency feature tracks the stalest topic, so the line
+        # reports that topic's age, not the freshest topic's.
+        days = max((now - last) / 86400.0 for last in lasts)
+        lines.append(
+            f"stalest topic last touched {int(days)} days ago"
+            if days >= 1 else "all topics practiced today")
 
     names = {
         "gap_min": "attacking your biggest gap",
@@ -621,7 +650,14 @@ def explain_sampled(
         "difficulty_match": f"difficulty {problem['difficulty']} fits your level",
         "recency": "spaced repetition: this topic is getting stale",
     }
-    lines.append(names[driver])
+    if contributions[driver] > 0:
+        lines.append(names[driver])
+    else:
+        lines.append(
+            "no context feature pushed this score up in the sampled "
+            f"draw; the largest feature contribution was {driver} at "
+            f"{contributions[driver]:.2f}, and the intercept "
+            f"contributed {intercept:.2f}")
     if exploration:
         lines.append(
             "exploration: the model is still uncertain here, so this pick "

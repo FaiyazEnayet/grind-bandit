@@ -179,7 +179,7 @@ def recommendation_cards(state: dict, now: float, seeds=range(10)) -> str:
     cards = []
     options = []
     for i, seed in enumerate(seeds):
-        p, why, review_mode = recommend(state, seed=seed, now=now)
+        p, why, is_review = recommend(state, seed=seed, now=now)
         weak_line = why[0]
         card = f"""
         <div class="rec-card" id="rec-{seed}" style="display:{'block' if i == 0 else 'none'}">
@@ -189,8 +189,8 @@ def recommendation_cards(state: dict, now: float, seeds=range(10)) -> str:
              Topics: {html.escape(', '.join(p['topics']))}</p>
           <p><b>Why this one:</b></p>
           <ul>{''.join(f'<li>{html.escape(line)}</li>' for line in why)}</ul>
-          {('<p><i>Review mode: every problem in the bank is solved.</i></p>'
-            if review_mode else '')}
+          {('<p><i>Review pick: solved before, and its review interval has elapsed.</i></p>'
+            if is_review else '')}
         </div>"""
         cards.append(card)
         options.append(f'<option value="{seed}"{" selected" if i == 0 else ""}>seed {seed}</option>')
