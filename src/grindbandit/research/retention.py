@@ -275,7 +275,13 @@ def fit_recurrence_model(obs: list[dict]) -> dict:
     The half-life can only grow with prior practice, never shrink:
     ``b`` is confined to non-negative values. ``a`` is fitted by
     golden-section search for each ``b`` on a fixed grid, and the best
-    pair wins. Per-row half-lives are clamped into the sane bounds.
+    pair wins. Per-row half-lives are clamped into the sane bounds
+    while fitting, and the fit reports how many training rows needed
+    that clamp plus the unclamped half-life range, so a fit that
+    only works by sitting on a bound is visible as such. ``at_bound``
+    covers both ends: an intercept on either bound, or any training
+    row whose unclamped half-life reaches a bound. Either way the
+    gate can never adopt the fit.
     """
     if not obs:
         raise ValueError("cannot fit a recurrence model with no observations")
@@ -299,8 +305,25 @@ def fit_recurrence_model(obs: list[dict]) -> dict:
         if best is None or value < best[2]:
             best = (a, b, value)
     a, b, value = best
-    at_bound = a <= math.log(MIN_HALF_LIFE_DAYS) + 1e-3
-    return {"a": a, "b": b, "neg_log_likelihood": value, "at_bound": at_bound}
+    # Bound audit on the unclamped per-row half-lives. Checking the
+    # intercept alone misses both failure shapes: an all-solved train
+    # set drives ``a`` onto the upper bound, and a steep slope drives
+    # high-prior-success rows past it while ``a`` stays interior, so
+    # those rows fit only because the clamp held them at 365 days.
+    # The 1e-3 log-scale tolerance matches fit_global_half_life.
+    log_low = math.log(MIN_HALF_LIFE_DAYS)
+    log_high = math.log(MAX_HALF_LIFE_DAYS)
+    unclamped_log_h = [a + b * x for x in log_features]
+    bound_rows = sum(
+        1 for v in unclamped_log_h
+        if v <= log_low + 1e-3 or v >= log_high - 1e-3)
+    at_bound = (
+        a <= log_low + 1e-3 or a >= log_high - 1e-3 or bound_rows > 0)
+    return {"a": a, "b": b, "neg_log_likelihood": value,
+            "at_bound": at_bound,
+            "bound_train_rows": bound_rows,
+            "min_unclamped_half_life": math.exp(min(unclamped_log_h)),
+            "max_unclamped_half_life": math.exp(max(unclamped_log_h))}
 
 
 def fit_model(kind: str, train: list[dict]) -> dict:
