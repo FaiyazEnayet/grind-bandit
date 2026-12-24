@@ -258,9 +258,15 @@ falls to 0.5, versus the actual next attempt).
 The gate is strict. A learned model is adopted only when it beats both
 baselines on holdout Brier and log loss, with a paired bootstrap 95
 percent interval for its Brier improvement over fixed 30 that excludes
-zero, and with no fitted half-life on the 1 to 365 day bounds. The gate
-needs at least 60 training and 20 holdout observations, or the verdict
-is NOT IDENTIFIABLE.
+zero, and with no fitted half-life on the 1 to 365 day bounds. For the
+recurrence model that bound check audits every training row's unclamped
+half-life, not only the intercept: a steep slope can push
+high-prior-success rows past 365 days while the intercept stays
+interior, and a fit that only works because those rows were clamped
+onto the bound is flagged and cannot be adopted. The fit reports how
+many training rows reached a bound and the unclamped half-life range.
+The gate needs at least 60 training and 20 holdout observations, or the
+verdict is NOT IDENTIFIABLE.
 
 On controlled simulation with a known truth the machinery behaves as
 designed: with a true half-life of 12 days (400 observations, seed 7)

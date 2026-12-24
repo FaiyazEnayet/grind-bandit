@@ -153,3 +153,61 @@ def test_predict_global_rate_is_constant():
     assert rt.predict(model, [_obs(), _obs(i=1)]) == [0.7, 0.7]
     with pytest.raises(ValueError):
         rt.fit_model("not_a_model", [_obs()])
+
+
+def _separated_recurrence_rows():
+    """Train/holdout where the recurrence fit wants h = 427 days.
+
+    Half the training rows have no prior successes and solve at coin
+    flip rate after 7 days, pinning the intercept near h = 7 days.
+    The other half have 60 prior successes and always solve after
+    60 days, pushing the slope to its cap so the unclamped half-life
+    for those rows is 7 * 61 = 427 days, past the 365 day bound.
+    """
+    train = [_obs(delta=7.0, solved=(i % 2 == 0), prior_successes=0, i=i)
+             for i in range(60)]
+    train += [_obs(delta=60.0, solved=True, prior_successes=60, i=60 + i)
+              for i in range(60)]
+    holdout = [_obs(delta=60.0, solved=True, prior_successes=60,
+                    i=1000 + i) for i in range(60)]
+    return train, holdout
+
+
+def test_recurrence_fit_flags_clamped_half_lives_at_bound():
+    train, _ = _separated_recurrence_rows()
+    fit = rt.fit_recurrence_model(train)
+    # The intercept itself is interior (h near 7 days at zero prior
+    # successes), but half the training rows only fit by clamping
+    # their half-life onto the 365 day bound.
+    assert fit["at_bound"] is True
+    assert fit["bound_train_rows"] == 60
+    assert fit["max_unclamped_half_life"] == pytest.approx(427.0, rel=1e-3)
+    assert fit["min_unclamped_half_life"] == pytest.approx(7.0, rel=1e-3)
+
+
+def test_recurrence_fit_all_solved_flags_upper_bound():
+    # No failures at all: the likelihood keeps improving as the
+    # half-life grows, so the intercept lands on the upper bound.
+    # The module contract flags a fit on either bound, not only the
+    # lower one.
+    obs = [_obs(delta=1.0 + i, solved=True, i=i) for i in range(50)]
+    fit = rt.fit_recurrence_model(obs)
+    assert fit["at_bound"] is True
+    assert math.exp(fit["a"]) == pytest.approx(
+        rt.MAX_HALF_LIFE_DAYS, rel=1e-3)
+
+
+def test_gate_never_adopts_recurrence_fit_clamped_at_bound():
+    train, holdout = _separated_recurrence_rows()
+    report = rt.compare_models(train, holdout)
+    # The clamped recurrence model beats both baselines on this
+    # holdout, so the bound check is the only thing between it and
+    # adoption. A half-life that only exists by clamping is a
+    # property of the data, not evidence about forgetting.
+    entry = report["models"]["recurrence_h"]
+    assert entry["brier"] < report["models"]["global_rate"]["brier"]
+    assert entry["brier"] < report["models"]["fixed30"]["brier"]
+    assert entry["at_bound"] is True
+    assert "fitted half-life sits on a bound" in (
+        report["gate_failures"]["recurrence_h"])
+    assert report["verdict"] == "KEEP_SIMPLE"
