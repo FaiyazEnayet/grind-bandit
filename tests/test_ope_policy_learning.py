@@ -356,3 +356,21 @@ def test_degenerate_logs_refuse_instead_of_crashing():
         _simulate(n=10, seed=1), [0.0, 0.0])
     assert thin["estimable"] is False
     assert any("too few rows" in r for r in thin["reasons"])
+
+
+def test_objective_gradient_refuses_non_finite_scores():
+    rows = _simulate(n=60, seed=7)
+    parsed, reasons, _ = pl._validate_rows(rows, (0.0, 1.0))
+    assert not reasons
+    blocks = pl._blocks(
+        parsed, [[0.5] * len(r["propensities"]) for r in parsed])
+    incumbent = pl.np.zeros(2)
+    free_mask = pl.np.ones(2)
+    for bad_theta in (
+            [1e308, 0.0],
+            [float("inf"), 0.0],
+            [float("nan"), 0.0]):
+        with pytest.raises(ValueError, match="non-finite"):
+            pl._objective_gradient(
+                bad_theta, blocks, len(parsed), incumbent,
+                1e-2, 0.0, None, free_mask)

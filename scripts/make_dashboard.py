@@ -7,7 +7,7 @@ Usage:
     pip install plotly        # only needed to (re)generate
     python scripts/make_dashboard.py
 
-Output: docs/dashboard.html — one file, Plotly.js embedded, ready for
+Output: docs/dashboard.html, one file, Plotly.js embedded, ready for
 GitHub Pages. No Python needed to view it.
 """
 
