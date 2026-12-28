@@ -1002,6 +1002,10 @@ def _objective_gradient(theta, blocks, n_rows, incumbent,
         contexts = block["contexts"]
         q = block["q"]
         scores = contexts @ theta / temperature
+        if not np.all(np.isfinite(scores[block["mask"]])):
+            raise ValueError(
+                "policy scores overflowed to non-finite values: theta "
+                "and the logged contexts are too large in combination")
         scores = np.where(block["mask"], scores, -np.inf)
         scores = scores - scores.max(axis=1, keepdims=True)
         exps = np.where(block["mask"], np.exp(scores), 0.0)
