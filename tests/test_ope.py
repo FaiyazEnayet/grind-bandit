@@ -610,3 +610,127 @@ def test_estimate_refuses_corrupt_logs_with_named_reasons():
         oe.estimate(rows, target_probabilities={"A": 0.8, "B": 0.6,
                                                 "C": 0.6},
                     recommendations=recs)
+
+
+# --- Adversarial audit fixes ---------------------------------------
+#
+# Single-row certainty, overflow, duplicate ids in the direct
+# estimators, order-dependent folds, an MC error record that
+# contradicts its sample count, candidate-stripped records, and the
+# direct method under contextual logging.
+
+
+def test_single_row_standard_error_is_unavailable_not_zero():
+    row = [_one_row()]
+    for est in (oe.ips(row, {"A": 0.5, "B": 0.5}),
+                oe.snips(row, {"A": 0.5, "B": 0.5})):
+        assert est["value"] == pytest.approx(1.0)
+        assert est["standard_error"] is None
+        assert est["ci95"] is None
+        assert est["mc_bound"] is None
+
+
+def test_overflow_raises_instead_of_returning_inf_or_nan():
+    rows = [{"attempt_id": str(i), "action": "A",
+             "logging_probability": 0.01, "target_probability": 1.0,
+             "reward": 1e308} for i in range(10)]
+    with pytest.raises(ValueError, match="non-finite"):
+        oe.ips(rows, {"A": 1.0}, propensity_clip=None)
+
+
+def test_direct_estimators_refuse_duplicate_attempt_ids():
+    rows = [_one_row(), _one_row(action="B", reward=0.0)]
+    target = {"A": 0.5, "B": 0.5}
+    for estimator in (oe.ips, oe.snips, oe.direct_method,
+                      oe.doubly_robust):
+        with pytest.raises(ValueError, match="duplicates"):
+            estimator(rows, target)
+
+
+def test_doubly_robust_requires_attempt_ids_for_folds():
+    rows = [{"action": "A" if i % 2 else "B",
+             "logging_probability": 0.5, "target_probability": 0.5,
+             "reward": float(i % 2)} for i in range(20)]
+    with pytest.raises(ValueError, match="attempt_id"):
+        oe.doubly_robust(rows, {"A": 0.5, "B": 0.5})
+
+
+def test_fold_fallback_is_order_invariant():
+    # Few rows, many folds: hashing leaves a fold empty and the
+    # fallback deals by hash rank, a function of the attempt ids
+    # alone, so reversing the log cannot move a row between folds.
+    rows = [{"attempt_id": f"att-{i}",
+             "action": "A" if i % 3 else "B",
+             "logging_probability": 0.5, "target_probability": 0.5,
+             "reward": float((i * i) % 7) / 7.0}
+            for i in range(12)]
+    target = {"A": 0.5, "B": 0.5}
+    forward = oe.doubly_robust(rows, target, folds=10)
+    reversed_rows = oe.doubly_robust(list(reversed(rows)), target,
+                                     folds=10)
+    assert forward["fold_assignment"] in (
+        "attempt_id_hash", "attempt_id_hash_rank")
+    assert reversed_rows["value"] == pytest.approx(
+        forward["value"], abs=1e-9)
+    assert reversed_rows["fold_assignment"] == \
+        forward["fold_assignment"]
+
+
+def test_mc_error_inconsistent_with_sample_count_refuses():
+    rows, recs, _truth = _simulate(LOGGING, TARGET, n=500, seed=7)
+    for row in rows:
+        row["logging_probability_se"] = 0.0
+        row["logging_probability_samples"] = 10
+    result = oe.estimate(rows, target_probabilities=TARGET,
+                         recommendations=recs)
+    assert result["estimable"] is False
+    assert result["ips"] is None
+    assert any("inconsistent" in r for r in result["reasons"])
+
+
+def test_record_stripped_of_candidates_cannot_link():
+    rows, recs, _truth = _simulate(LOGGING, TARGET, n=500, seed=7)
+    stripped = {rid: {"selected_problem_id":
+                      rec["selected_problem_id"]}
+                for rid, rec in recs.items()}
+    result = oe.estimate(rows, target_probabilities=TARGET,
+                         recommendations=stripped)
+    assert result["estimable"] is False
+    assert result["ips"] is None
+    assert any("malformed" in r for r in result["reasons"])
+
+
+def test_direct_method_labels_estimand_under_contextual_logging():
+    # Context x in {0, 1} equally likely. Logging serves A with
+    # probability 0.9 when x = 1 and 0.1 when x = 0; A's reward
+    # mean is x itself, B pays 0. The context-free target that
+    # always takes A is worth exactly 0.5, but A's observed mean
+    # is about 0.9 because A was mostly served where it pays. IPS
+    # and doubly robust stay identified; the direct method must
+    # label what it actually estimates.
+    rng = random.Random(0)
+    rows = []
+    for i in range(20000):
+        x = i % 2
+        p_a = 0.9 if x else 0.1
+        action = "A" if rng.random() < p_a else "B"
+        rows.append({
+            "attempt_id": str(i), "action": action,
+            "logging_probability": p_a if action == "A" else 1 - p_a,
+            "target_probability": 1.0 if action == "A" else 0.0,
+            "reward": float(x) if action == "A" else 0.0})
+    direct = oe.direct_method(rows, {"A": 1.0})
+    assert direct["value"] == pytest.approx(0.8996, abs=1e-3)
+    assert direct["estimand"] == \
+        "target_weighted_observed_action_means"
+    assert direct["max_within_action_propensity_range"] == \
+        pytest.approx(0.8)
+    assert oe.ips(rows, {"A": 1.0})["value"] == pytest.approx(
+        0.5, abs=0.01)
+    assert oe.doubly_robust(rows, {"A": 1.0})["value"] == \
+        pytest.approx(0.5, abs=0.01)
+    # Constant propensity within each action: the direct method
+    # does estimate the policy value, and says so.
+    plain, _recs, _truth = _simulate(LOGGING, TARGET, n=2000, seed=7)
+    assert oe.direct_method(plain, TARGET)["estimand"] == \
+        "policy_value"
