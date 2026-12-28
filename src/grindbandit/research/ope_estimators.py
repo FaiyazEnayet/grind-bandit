@@ -73,11 +73,19 @@ Scope limits, stated plainly: the direct model is a per-action
 mean with no context, adequate for the synthetic gate and not a
 production reward model; no claim is made that it transfers to
 real practice data. The target policy is one context-free
-distribution over actions. The estimators never see real
-practice data here: the scripted demo history holds 30 attempts
-and no delayed quizzes, so nothing real is identifiable, and
-these functions are validated on synthetic logged data with a
-known expected reward instead.
+distribution over actions; the contextual policy class, learned
+and judged on split samples, lives in
+``grindbandit.research.ope_policy_learning``. When the logging
+propensity varies within an action the logging policy depended
+on context: IPS and doubly robust remain identified for the
+context-free target, but the direct method then estimates a
+target-weighted average of observed action means rather than
+the policy value, and its result labels the estimand instead of
+letting the number pass as a policy value. The estimators never
+see real practice data here: the scripted demo history holds 30
+attempts and no delayed quizzes, so nothing real is
+identifiable, and these functions are validated on synthetic
+logged data with a known expected reward instead.
 """
 
 from __future__ import annotations
@@ -110,13 +118,18 @@ TRIM_PERCENTILE = 95
 
 
 def _mean_and_se(terms):
-    """Mean and sample standard error of a list of terms."""
+    """Mean and sample standard error of a list of terms.
+
+    A single term has no estimable variance: its standard error is
+    None, never 0.0. Reporting zero would dress one observation up
+    as certainty with a zero-width interval.
+    """
     n = len(terms)
     if n == 0:
         raise ValueError("no terms to average")
     mean = sum(terms) / n
     if n == 1:
-        return mean, 0.0
+        return mean, None
     var = sum((t - mean) ** 2 for t in terms) / (n - 1)
     return mean, math.sqrt(var / n)
 
@@ -145,20 +158,28 @@ def _validate_clip(propensity_clip):
     return float(propensity_clip)
 
 
-def _checked_rows(rows, target_probabilities=None):
+def _checked_rows(rows, target_probabilities=None,
+                  require_attempt_id=False):
     """Validate logged rows strictly, or raise ValueError.
 
     Returns a list of (action, mu, pi, reward, attempt_id) tuples
     of plain floats. Booleans, numeric strings, NaN, infinities,
-    propensities outside (0, 1], and rows whose target
-    probability disagrees with the supplied policy are rejected,
-    never coerced.
+    propensities outside (0, 1], rows whose target probability
+    disagrees with the supplied policy, and duplicate attempt ids
+    are rejected, never coerced. A duplicated row would otherwise
+    inflate the sample and shrink every standard error, and in the
+    cross-fitted estimator it could land on both sides of a fold.
+    With ``require_attempt_id`` every row must carry an attempt id,
+    because the fold assignment hashes it: a row without one would
+    be folded by position, so reordering the log would silently
+    change the estimate.
     """
     rows = list(rows)
     if not rows:
         raise ValueError("no logged rows: the policy value is "
                          "undefined, not zero")
     checked = []
+    seen_attempt_ids = set()
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             raise ValueError(f"row {index} is not a dict")
@@ -194,8 +215,29 @@ def _checked_rows(rows, target_probabilities=None):
             raise ValueError(
                 f"row {index} reward must be a finite number, "
                 f"got {reward!r}")
+        attempt_id = row.get("attempt_id")
+        if attempt_id is None or isinstance(attempt_id, bool):
+            if require_attempt_id:
+                raise ValueError(
+                    f"row {index} has no attempt_id: cross-fitting "
+                    f"folds hash the attempt id, and folding by row "
+                    f"position would make the estimate depend on "
+                    f"row order")
+            attempt_id = None
+        else:
+            try:
+                duplicate = attempt_id in seen_attempt_ids
+            except TypeError:
+                raise ValueError(
+                    f"row {index} attempt_id is unhashable") from None
+            if duplicate:
+                raise ValueError(
+                    f"row {index} duplicates attempt_id "
+                    f"{attempt_id!r}: a duplicated row inflates the "
+                    f"sample and shrinks every standard error")
+            seen_attempt_ids.add(attempt_id)
         checked.append((action, float(mu), float(pi),
-                        float(reward), row.get("attempt_id")))
+                        float(reward), attempt_id))
     return checked
 
 
@@ -212,6 +254,15 @@ def _weights(checked, propensity_clip):
 
 
 def _summarize(value, se, propensity_clip, clipped_rows, n_rows):
+    # Finite inputs can still overflow in the weighting (a reward
+    # near 1e308 times a large weight). An infinite value or a NaN
+    # interval must surface as an error, never as a result.
+    if not math.isfinite(value) or (se is not None
+                                     and not math.isfinite(se)):
+        raise ValueError(
+            "estimate overflowed to a non-finite value: the logged "
+            "rewards and importance weights are too large to "
+            "average in double precision")
     if se is None:
         return {"value": value, "standard_error": None,
                 "mc_bound": None, "ci95": None,
@@ -271,7 +322,7 @@ def _snips_checked(checked, clip):
                  for w, (_a, _mu, _pi, reward, _att)
                  in zip(weights, checked)]
     _, se_resid = _mean_and_se(residuals)
-    se = se_resid / mean_w
+    se = se_resid / mean_w if se_resid is not None else None
     return _summarize(value, se, clip, clipped, n)
 
 
@@ -330,27 +381,56 @@ def _direct_checked(checked, policy):
     se = math.sqrt(variance) if se_available else None
     result = _summarize(value, se, None, 0, len(checked))
     result["action_counts"] = {a: counts.get(a, 0) for a in policy}
+    # The per-action mean E[reward | action] equals the action's
+    # mean over the context distribution only when the logging
+    # propensity does not depend on context. When the propensity
+    # varies within an action, contexts that were served that
+    # action more often dominate its observed mean, and this
+    # number estimates a target-weighted average of observed
+    # action means, not the policy value. IPS and doubly robust
+    # stay identified in that case; the direct method does not,
+    # so the estimand is labeled instead of letting the number
+    # pass as a policy value.
+    propensity_range = {}
+    for action, mu, _pi, _reward, _att in checked:
+        low, high = propensity_range.get(action, (mu, mu))
+        propensity_range[action] = (min(low, mu), max(high, mu))
+    max_range = max((high - low for low, high
+                     in propensity_range.values()), default=0.0)
+    result["max_within_action_propensity_range"] = max_range
+    result["estimand"] = (
+        "policy_value"
+        if max_range <= od.RECORDED_PROPENSITY_TOLERANCE
+        else "target_weighted_observed_action_means")
     return result
 
 
 def _fold_assignment(checked, folds):
     """Deterministic fold per row, stable under row reordering.
 
-    Folds come from a SHA-256 hash of the attempt id (falling
-    back to the row index when a row carries no attempt id), so
-    the same log always splits the same way with no RNG state.
-    If hashing leaves a fold empty on a tiny input, rows are
-    dealt round-robin by index instead, and the method used is
-    reported either way.
+    Folds come from a SHA-256 hash of the attempt id, so the same
+    log always splits the same way with no RNG state and row order
+    cannot move a row between folds. Every row must carry an
+    attempt id (enforced by the caller); folding by row position
+    would make the estimate depend on the order rows happen to be
+    listed in. If hashing leaves a fold empty on a tiny input,
+    rows are dealt round-robin by hash rank instead, which is
+    still a function of the attempt ids alone, and the method
+    used is reported either way.
     """
-    assignment = []
-    for index, (_a, _mu, _pi, _r, attempt_id) in enumerate(checked):
-        key = (str(attempt_id) if attempt_id is not None
-               else f"row-{index}")
-        digest = hashlib.sha256(key.encode("utf-8")).digest()
-        assignment.append(int.from_bytes(digest[:8], "big") % folds)
+    digests = []
+    for _a, _mu, _pi, _r, attempt_id in checked:
+        digest = hashlib.sha256(
+            str(attempt_id).encode("utf-8")).digest()
+        digests.append(int.from_bytes(digest[:8], "big"))
+    assignment = [digest % folds for digest in digests]
     if len(set(assignment)) < folds:
-        return [i % folds for i in range(len(checked))], "round_robin"
+        ranked = sorted(range(len(checked)),
+                        key=lambda i: digests[i])
+        assignment = [0] * len(checked)
+        for rank, index in enumerate(ranked):
+            assignment[index] = rank % folds
+        return assignment, "attempt_id_hash_rank"
     return assignment, "attempt_id_hash"
 
 
@@ -377,7 +457,8 @@ def doubly_robust(rows, target_probabilities,
             f"folds must be an integer of at least 2, got {folds!r}")
     policy = od.validate_target_probabilities(target_probabilities)
     return _doubly_robust_checked(
-        _checked_rows(rows, policy), policy, clip, folds)
+        _checked_rows(rows, policy, require_attempt_id=True),
+        policy, clip, folds)
 
 
 def _doubly_robust_checked(checked, policy, clip, folds):

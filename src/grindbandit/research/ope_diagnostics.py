@@ -16,9 +16,11 @@ module checks whether the log can support the target policy at all:
   must be the one the recommendation selected, attempt and
   recommendation ids must be unique (a duplicated row would
   otherwise inflate the sample and shrink every standard error),
-  and, when the recommendation record carries its candidate
-  selection probabilities, the logged propensity must match the
-  record's probability for the selected action;
+  and the recommendation record must carry its candidate selection
+  probabilities with the logged propensity matching the record's
+  probability for the selected action. A record stripped of its
+  candidates cannot certify any propensity, so it fails closed
+  instead of linking on the selected action alone;
 - positivity/support: every action the target policy can take must
   have been served with a positive logging probability, and no taken
   action may carry a zero logging probability;
@@ -27,9 +29,17 @@ module checks whether the log can support the target policy at all:
   the row or bounded from the recorded sample count by the worst
   case sqrt(p (1 - p) / samples) <= 0.5 / sqrt(samples). A recorded
   error must be a finite number in [0, 0.5] and a recorded sample
-  count a positive integer. A row whose relative Monte Carlo error
-  is too large fails, and a row with neither a recorded error nor a
-  sample count cannot be checked and fails closed;
+  count a positive integer. When both are recorded they must agree:
+  a recorded error far below the binomial plug-in
+  sqrt(p (1 - p) / samples) contradicts its own sample count (a
+  zero error on a propensity of 0.5 from 10 samples is not a
+  measurement, it is a claim the gate would otherwise take on
+  faith), with a factor-of-two allowance for add-one smoothing
+  shrinkage and no check when the raw frequency is pinned at 0 or
+  1, where the plug-in error legitimately vanishes. A row whose
+  relative Monte Carlo error is too large fails, and a row with
+  neither a recorded error nor a sample count cannot be checked
+  and fails closed;
 - importance weights: percentiles of pi/mu, the fraction above the
   reporting cap, and a refusal when any weight exceeds the hard cap;
 - effective sample size: (sum w)^2 / sum w^2 as a fraction of n;
@@ -255,6 +265,26 @@ def _row_defects(rows, target_probabilities):
                 and not isinstance(samples, bool) and samples > 0):
             flag("logging propensity sample count is not a "
                  "positive integer")
+        if (is_finite_number(se) and 0.0 <= se <= 0.5
+                and isinstance(samples, int)
+                and not isinstance(samples, bool) and samples > 0
+                and is_finite_number(mu) and 0.0 < mu <= 1.0):
+            # The recorded error and the recorded sample count
+            # describe the same Monte Carlo estimate, so they must
+            # be consistent. The plug-in binomial error is
+            # sqrt(p (1 - p) / samples); add-one smoothing shrinks
+            # the smoothed estimator's error by samples /
+            # (samples + candidates), allowed for here by a factor
+            # of two. Near p = 0 or p = 1 the raw win frequency can
+            # be pinned at exactly 0 or 1, where a zero plug-in
+            # error is the honest report, so no check applies
+            # inside the smoothing floor.
+            floor = 2.0 / (samples + 2.0)
+            if floor < mu < 1.0 - floor:
+                plug_in = math.sqrt(mu * (1.0 - mu) / samples)
+                if se < 0.5 * plug_in:
+                    flag("logging propensity standard error "
+                         "inconsistent with its sample count")
         for field in ("exposure_ts", "outcome_ts"):
             stamp = row.get(field)
             if stamp is not None and not is_finite_number(stamp):
@@ -359,18 +389,24 @@ def diagnose(rows, target_actions, recommendations=None,
                 linkage_mismatches += 1
                 continue
             candidates = rec.get("candidates")
-            if candidates is not None:
-                recorded = _recorded_propensity(
-                    candidates, row.get("action"))
-                mu = row.get("logging_probability")
-                if recorded is None:
-                    malformed_records += 1
-                    continue
-                if (is_finite_number(mu)
-                        and abs(mu - recorded)
-                        > RECORDED_PROPENSITY_TOLERANCE):
-                    propensity_mismatches += 1
-                    continue
+            if candidates is None:
+                # Without the candidate probabilities the record
+                # cannot certify the logged propensity. Linking on
+                # the selected action alone would let a stripped
+                # record bypass the propensity check entirely.
+                malformed_records += 1
+                continue
+            recorded = _recorded_propensity(
+                candidates, row.get("action"))
+            mu = row.get("logging_probability")
+            if recorded is None:
+                malformed_records += 1
+                continue
+            if (is_finite_number(mu)
+                    and abs(mu - recorded)
+                    > RECORDED_PROPENSITY_TOLERANCE):
+                propensity_mismatches += 1
+                continue
             linked += 1
         if linked < n:
             reasons.append(
@@ -548,6 +584,31 @@ def diagnose(rows, target_actions, recommendations=None,
         reasons.append(
             f"too few rows: n={n} is below the {MIN_ROWS} minimum")
 
+    # --- contextual logging -------------------------------------------
+    # A logging propensity that varies within an action means the
+    # logging policy depended on context. IPS and doubly robust
+    # remain identified for a context-free target in that case,
+    # but the per-action observed mean no longer equals the
+    # action's mean over the context distribution, so the direct
+    # method stops estimating the policy value. This is reported,
+    # not refused, and the estimators label the direct method's
+    # estimand accordingly.
+    propensity_range = {}
+    for row in dict_rows:
+        action = row.get("action")
+        mu = row.get("logging_probability")
+        if _is_valid_action(action) and is_finite_number(mu):
+            low, high = propensity_range.get(action, (mu, mu))
+            propensity_range[action] = (min(low, mu), max(high, mu))
+    max_propensity_range = max(
+        (high - low for low, high in propensity_range.values()),
+        default=0.0)
+    contextual_logging = {
+        "propensity_varies_within_action": (
+            max_propensity_range > RECORDED_PROPENSITY_TOLERANCE),
+        "max_within_action_propensity_range": max_propensity_range,
+    }
+
     return {
         "estimable": not reasons,
         "reasons": reasons,
@@ -562,6 +623,7 @@ def diagnose(rows, target_actions, recommendations=None,
         "effective_sample_size_fraction": ess_fraction,
         "time_leakage": time_leakage,
         "unique_assessment_coverage": coverage,
+        "contextual_logging": contextual_logging,
     }
 
 
