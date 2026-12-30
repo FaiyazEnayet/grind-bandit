@@ -6,7 +6,6 @@
   <a href="https://github.com/FaiyazEnayet/grind-bandit/actions/workflows/ci.yml"><img src="https://github.com/FaiyazEnayet/grind-bandit/actions/workflows/ci.yml/badge.svg?label=CI&labelColor=24292f" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-d6b475?labelColor=24292f" alt="License: MIT">
   <img src="https://img.shields.io/badge/Java-17-3776AB?labelColor=24292f" alt="Java 17">
-  <img src="https://img.shields.io/badge/Python-30%25%20engine-3776AB?labelColor=24292f" alt="Python 30% engine">
   <img src="https://img.shields.io/badge/built%20with-Java%2017%20%2B%20contextual%20bandits-013243?labelColor=24292f" alt="Built with Java 17 + contextual bandits">
 </p>
 
