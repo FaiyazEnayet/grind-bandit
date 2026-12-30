@@ -5,8 +5,8 @@
 <p align="center">
   <a href="https://github.com/FaiyazEnayet/grind-bandit/actions/workflows/ci.yml"><img src="https://github.com/FaiyazEnayet/grind-bandit/actions/workflows/ci.yml/badge.svg?label=CI&labelColor=24292f" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-d6b475?labelColor=24292f" alt="License: MIT">
-  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?labelColor=24292f" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/built%20with-NumPy%20%2B%20contextual%20bandits-013243?labelColor=24292f" alt="Built with NumPy + contextual bandits">
+  <img src="https://img.shields.io/badge/Java-17-3776AB?labelColor=24292f" alt="Java 17">
+  <img src="https://img.shields.io/badge/built%20with-Java%2017%20%2B%20contextual%20bandits-013243?labelColor=24292f" alt="Built with Java 17 + contextual bandits">
 </p>
 
 <p align="center">
@@ -45,7 +45,7 @@ The model math, with worked numerical examples, is documented in [docs/model.md]
 
 ## Updating this project
 
-Dashboard source language: **Python**. Generator: `scripts/make_dashboard.py`. The local interactive output is `docs/dashboard.html`.
+Dashboard source language: **Python**. Generator: `scripts/make_dashboard.py`. The local interactive output is `docs/dashboard.html`. Repository language mix: **Java 69.95%** under `java/` (478 `.java` files) and **Python 30.02%**.
 
 ## Run locally
 
@@ -56,6 +56,8 @@ python -m pip install -r portfolio_ui/requirements.txt
 python -m pytest tests -q
 python -m grindbandit --help
 python scripts/make_dashboard.py
+bash java/scripts/build.sh
+bash java/scripts/run_tests.sh
 ```
 
 ## Technical design
@@ -89,7 +91,7 @@ Logging an attempt also schedules a delayed transfer quiz: a different problem o
 
 ## Code and data
 
-`src/grindbandit/bandit.py` owns recommendations. `mastery.py` handles learning and forgetting estimates. `state.py` stores attempts, recommendation records, and delayed quiz outcomes. The source problem bank and dashboard scripts remain inspectable.
+`src/grindbandit/bandit.py` owns recommendations. `mastery.py` handles learning and forgetting estimates. `state.py` stores attempts, recommendation records, and delayed quiz outcomes. The source problem bank and dashboard scripts remain inspectable. `java/` contains the Java 17 bandit engine and off-policy evaluation diagnostics.
 
 
 ## Limitations
