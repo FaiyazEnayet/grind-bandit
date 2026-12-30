@@ -20,3 +20,16 @@ jobs:
           if [ -f pyproject.toml ]; then pip install -e ".[dev]" 2>/dev/null || pip install -e .; fi
       - name: Run tests
         run: python -m pytest tests/ -q
+
+  java:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build Java engine and tests
+        run: bash java/scripts/build.sh
+      - name: Run Java tests
+        run: bash java/scripts/run_tests.sh
