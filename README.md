@@ -6,6 +6,7 @@
   <a href="https://github.com/FaiyazEnayet/grind-bandit/actions/workflows/ci.yml"><img src="https://github.com/FaiyazEnayet/grind-bandit/actions/workflows/ci.yml/badge.svg?label=CI&labelColor=24292f" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-d6b475?labelColor=24292f" alt="License: MIT">
   <img src="https://img.shields.io/badge/Java-17-3776AB?labelColor=24292f" alt="Java 17">
+  <img src="https://img.shields.io/badge/Python-30%25%20engine-3776AB?labelColor=24292f" alt="Python 30% engine">
   <img src="https://img.shields.io/badge/built%20with-Java%2017%20%2B%20contextual%20bandits-013243?labelColor=24292f" alt="Built with Java 17 + contextual bandits">
 </p>
 
@@ -45,7 +46,7 @@ The model math, with worked numerical examples, is documented in [docs/model.md]
 
 ## Updating this project
 
-Dashboard source language: **Python**. Generator: `scripts/make_dashboard.py`. The local interactive output is `docs/dashboard.html`. Repository language mix: **Java 69.95%** under `java/` (478 `.java` files) and **Python 30.02%**.
+Dashboard source language: **Python**. Generator: `scripts/make_dashboard.py`. The local interactive output is `docs/dashboard.html`. Repository language mix: **Java 69.95%** under `java/` (478 `.java` files) and **Python 30.02%**. The `grind-bandit-java` subpackage under `java/` is versioned independently (`0.1.0` in `java/pom.xml`).
 
 ## Run locally
 
