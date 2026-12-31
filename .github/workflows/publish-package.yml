@@ -70,4 +70,4 @@ jobs:
             <packaging>jar</packaging>
           </project>
           EOF
-          mvn --batch-mode -f dist/pom.xml org.apache.maven.plugins:maven-deploy-plugin:3.1.2:deploy-file -Dfile=dist/grind-bandit-java.jar -DpomFile=dist/pom.xml -DrepositoryId=github -Durl=https://maven.pkg.github.com/faiyazenayet/grind-bandit
+          mvn --batch-mode -f dist/pom.xml org.apache.maven.plugins:maven-deploy-plugin:3.1.2:deploy-file -Dfile=grind-bandit-java.jar -DpomFile=pom.xml -DrepositoryId=github -Durl=https://maven.pkg.github.com/faiyazenayet/grind-bandit
