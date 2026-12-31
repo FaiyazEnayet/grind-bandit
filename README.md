@@ -42,10 +42,11 @@ The model math, with worked numerical examples, is documented in [docs/model.md]
 | Problem bank | 218 hand-picked problems across 27 topics |
 | Dashboard history | 30 scripted attempts with seed 42 |
 | Interpretation | A reproducible demonstration that establishes model behavior and reproducibility, and sets up learning-outcomes measurement as the next evaluation step |
+| Doubly-robust OPE (synthetic) | Cross-fitted DR estimates `0.5946` vs `0.5900` truth on 20,000 rows (`0.36x` IPS variance over 100 seeded runs); contextual learned policy gains `+0.2959` over uniform logging (`0.7532` held-out, 95% CI `[0.7235, 0.7829]`, oracle `0.8000`; 20/20 signal adopted, 0/20 null). See [Evaluation protocol](#evaluation-protocol) and [docs/results.png](docs/results.png) |
 
 ## Updating this project
 
-Dashboard source language: **Python**. Generator: `scripts/make_dashboard.py`. The local interactive output is `docs/dashboard.html`. Repository language mix: **Java 69.95%** under `java/` (478 `.java` files) and **Python 30.02%**.
+Dashboard generator: `scripts/make_dashboard.py`. The local interactive output is `docs/dashboard.html`. The bandit engine and off-policy evaluation diagnostics live under `java/` (versioned independently as `grind-bandit-java` at `0.1.0` in `java/pom.xml`), while the CLI, mastery modeling, dashboard generator, and research scripts live under `src/grindbandit/` and `scripts/`.
 
 ## Run locally
 
@@ -91,7 +92,7 @@ Logging an attempt also schedules a delayed transfer quiz: a different problem o
 
 ## Code and data
 
-`src/grindbandit/bandit.py` owns recommendations. `mastery.py` handles learning and forgetting estimates. `state.py` stores attempts, recommendation records, and delayed quiz outcomes. The source problem bank and dashboard scripts remain inspectable. `java/` contains the Java 17 bandit engine and off-policy evaluation diagnostics.
+`src/grindbandit/bandit.py` owns recommendations. `mastery.py` handles learning and forgetting estimates. `state.py` stores attempts, recommendation records, and delayed quiz outcomes. The source problem bank and dashboard scripts remain inspectable. `java/` contains the bandit engine and off-policy evaluation diagnostics.
 
 
 ## Limitations
