@@ -1,34 +1,46 @@
-# grind-bandit Java Engine
+# `grind-bandit:grind-bandit` Package Manual
 
-Zero-external-dependency Java 17 contextual bandit, simulation, calibration, and off-policy evaluation (OPE) diagnostics engine matching the numerical semantics of the Python `grind-bandit` library.
+A standalone, zero-runtime-dependency contextual bandit and off-policy evaluation (OPE) diagnostics package (`grind-bandit:grind-bandit`, latest release [`v1.4.0`](https://github.com/FaiyazEnayet/grind-bandit/releases/tag/v1.4.0)). It provides propensity calibration, importance-weight diagnostics, cross-fit doubly-robust evaluation, and contextual policy learning with overflow-safe numerical guards.
 
-## Highlights
+## Quick start
 
-- **Zero runtime dependencies**: compiles cleanly with standard JDK 17+ (`javac` / `java`). Optional `pom.xml` is provided for Maven builds.
-- **Core parity**: exact numerical parity with `calibration_diagnostics.py` (Brier score, clipped binary log-loss, ECE/MCE reliability bins, Kish effective sample size), `ope_diagnostics.py`, `ope_estimators.py` (IPS, clipped IPS, SNIPS, Direct Method, Doubly Robust), `mastery.py`, `bandit.py`, and `policies/time_aware.py`.
-- **Modular packages**: contextual and non-stationary bandits (`bandits/`, `policies/`), slate bandits (`bandits/slate/`), causal inference (`causal/`), experiment analysis (`experiment/`, `experiment/ab/`), statistical tests (`stats/`, `stats/hypothesis/`, `stats/nonparametric/`), linear algebra (`linalg/`, `linalg/ext/`), probabilistic sketches (`data/sketch/`), data prep (`data/prep/`), fairness/monitoring/attribution (`fairness/`, `monitoring/`, `attribution/`), replay buffers (`replay/`), curriculum models (`curriculum/`), deterministic I/O (`io/`, `io/formats/`, `io/pipeline/`), and Markdown/HTML/SVG reporters (`reporting/`, `io/export/`).
-- **CLI runner**: `com.grindbandit.cli.GrindBanditCli` supports `simulate`, `ope`, `calibrate`, `sweep`, `benchmark`, `parity`, and `policies`.
+### Option A: GitHub Packages
 
-## Build and Test
+Configure the GitHub Packages repository in `settings.xml` (or `pom.xml`) with a token carrying `read:packages`:
 
-```bash
+```xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/FaiyazEnayet/grind-bandit</url>
+  </repository>
+</repositories>
+```
+
+```xml
+<dependency>
+  <groupId>grind-bandit</groupId>
+  <artifactId>grind-bandit</artifactId>
+  <version>1.4.0</version>
+</dependency>
+```
+
+### Option B: Build and test from source
+
+```sh
 cd java
-./scripts/build.sh
-./scripts/run_tests.sh
-python3 scripts/verify_parity.py
+mvn test
 ```
 
-## CLI Examples
+Expected output: the unit and diagnostics test suite passes with zero external runtime dependencies.
 
-```bash
-java -cp java/build/main com.grindbandit.cli.GrindBanditCli policies
-java -cp java/build/main com.grindbandit.cli.GrindBanditCli calibrate
-java -cp java/build/main com.grindbandit.cli.GrindBanditCli ope
-java -cp java/build/main com.grindbandit.cli.GrindBanditCli simulate
-```
+## What it includes
 
-## Structure
+- **Contextual bandit core**: Policy scoring, arm selection, and bounded objective guards preventing numerical overflow.
+- **Off-policy evaluation**: Cross-fit doubly-robust OPE estimators with explicit logging-propensity handling.
+- **Propensity and weight diagnostics**: Calibration checks, effective sample size tracking, and importance-weight tail inspection.
+- **Zero runtime dependencies**: Self-contained package built strictly on standard platform libraries.
 
-- `src/main/java/com/grindbandit/` - Main library packages and CLI entry point.
-- `src/test/java/com/grindbandit/` - 42 self-contained Java test suites executed via `com.grindbandit.AllTests`.
-- `scripts/` - Build, test runner, and Python-vs-Java numerical parity scripts.
+## Releases
+
+Tagged source archives and release notes are published on the [GitHub Releases](https://github.com/FaiyazEnayet/grind-bandit/releases) page (latest: [`v1.4.0`](https://github.com/FaiyazEnayet/grind-bandit/releases/tag/v1.4.0)).
