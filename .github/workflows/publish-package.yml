@@ -61,13 +61,4 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          cat > dist/pom.xml <<EOF
-          <project xmlns="http://maven.apache.org/POM/4.0.0">
-            <modelVersion>4.0.0</modelVersion>
-            <groupId>grind-bandit</groupId>
-            <artifactId>grind-bandit</artifactId>
-            <version>${PKG_VERSION}</version>
-            <packaging>jar</packaging>
-          </project>
-          EOF
-          mvn --batch-mode -f dist/pom.xml org.apache.maven.plugins:maven-deploy-plugin:3.1.2:deploy-file -Dfile=grind-bandit-java.jar -DpomFile=pom.xml -DrepositoryId=github -Durl=https://maven.pkg.github.com/faiyazenayet/grind-bandit
+          mvn --batch-mode deploy:deploy-file -Dfile=dist/grind-bandit-java.jar -DgroupId=grind-bandit -DartifactId=grind-bandit -Dversion="${PKG_VERSION}" -Dpackaging=jar -DrepositoryId=github -Durl=https://maven.pkg.github.com/faiyazenayet/grind-bandit
