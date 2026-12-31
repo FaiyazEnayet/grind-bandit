@@ -1,0 +1,66 @@
+name: Publish Package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Build and test
+        run: |
+          bash java/scripts/build.sh
+          bash java/scripts/run_tests.sh
+
+      - name: Package JAR
+        run: |
+          CLASS_FILE="$(find java -name 'GrindBanditCli.class' | head -n 1)"
+          if [ -z "$CLASS_FILE" ]; then
+            echo "Could not locate GrindBanditCli.class after build"
+            exit 1
+          fi
+          CLASSES_DIR="${CLASS_FILE%/com/grindbandit/cli/GrindBanditCli.class}"
+          mkdir -p dist
+          jar cfe dist/grind-bandit-java.jar com.grindbandit.cli.GrindBanditCli -C "$CLASSES_DIR" .
+
+      - name: Determine package version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo '1.4.0')"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Maven package to GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mvn --batch-mode deploy:deploy-file \
+            -Dfile=dist/grind-bandit-java.jar \
+            -DgroupId=com.grindbandit \
+            -DartifactId=grind-bandit-java \
+            -Dversion="${{ steps.version.outputs.version }}" \
+            -Dpackaging=jar \
+            -DrepositoryId=github \
+            -Durl=https://maven.pkg.github.com/faiyazenayet/grind-banditname: Publish Package
