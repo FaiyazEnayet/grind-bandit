@@ -61,4 +61,4 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          mvn --batch-mode deploy:deploy-file -Dfile=dist/grind-bandit-java.jar -DgroupId=grind-bandit -DartifactId=grind-bandit -Dversion="${PKG_VERSION}" -Dpackaging=jar -DrepositoryId=github -Durl=https://maven.pkg.github.com/faiyazenayet/grind-bandit
+          mvn --batch-mode deploy:deploy-file -Dfile=dist/grind-bandit-java.jar -DgroupId=grind-bandit -DartifactId=package -Dversion="${PKG_VERSION}" -Dpackaging=jar -DrepositoryId=github -Durl=https://maven.pkg.github.com/faiyazenayet/grind-bandit
