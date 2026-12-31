@@ -4,12 +4,12 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.grindbandit</groupId>
-    <artifactId>grind-bandit-java</artifactId>
-    <version>0.1.0</version>
+    <groupId>grind-bandit</groupId>
+    <artifactId>package</artifactId>
+    <version>1.4.0</version>
     <packaging>jar</packaging>
 
-    <name>grind-bandit-java</name>
+    <name>grind-bandit</name>
     <description>Zero-dependency Java 17 contextual bandit and off-policy evaluation diagnostics engine for grind-bandit.</description>
 
     <properties>
