@@ -64,7 +64,7 @@ jobs:
           cat > dist/pom.xml <<EOF
           <project xmlns="http://maven.apache.org/POM/4.0.0">
             <modelVersion>4.0.0</modelVersion>
-            <groupId>faiyaz</groupId>
+            <groupId>grind-bandit</groupId>
             <artifactId>grind-bandit</artifactId>
             <version>${PKG_VERSION}</version>
             <packaging>jar</packaging>
