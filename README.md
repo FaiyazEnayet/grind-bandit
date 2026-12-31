@@ -95,6 +95,20 @@ Logging an attempt also schedules a delayed transfer quiz: a different problem o
 `src/grindbandit/bandit.py` owns recommendations. `mastery.py` handles learning and forgetting estimates. `state.py` stores attempts, recommendation records, and delayed quiz outcomes. The source problem bank and dashboard scripts remain inspectable. `java/` contains the bandit engine and off-policy evaluation diagnostics.
 
 
+## Package
+
+Use `grind-bandit:grind-bandit` as a standalone zero-runtime-dependency package for contextual bandit scoring, propensity calibration, and doubly-robust off-policy evaluation.
+
+```xml
+<dependency>
+  <groupId>grind-bandit</groupId>
+  <artifactId>grind-bandit</artifactId>
+  <version>1.4.0</version>
+</dependency>
+```
+
+Read the full [package manual](java/README.md) for GitHub Packages setup, source builds, and release details.
+
 ## Limitations
 
 - Cold-start recommendations draw on priors first, and the estimates sharpen as logged attempts accumulate.
