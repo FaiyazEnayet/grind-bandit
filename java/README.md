@@ -1,6 +1,6 @@
-# `grind-bandit:grind-bandit` Package Manual
+# `grind-bandit:package` Package Manual
 
-A standalone, zero-runtime-dependency contextual bandit and off-policy evaluation (OPE) diagnostics package (`grind-bandit:grind-bandit`, latest release [`v1.4.0`](https://github.com/FaiyazEnayet/grind-bandit/releases/tag/v1.4.0)). It provides propensity calibration, importance-weight diagnostics, cross-fit doubly-robust evaluation, and contextual policy learning with overflow-safe numerical guards.
+A standalone, zero-runtime-dependency contextual bandit and off-policy evaluation (OPE) diagnostics package (`grind-bandit:package`, latest release [`v1.4.0`](https://github.com/FaiyazEnayet/grind-bandit/releases/tag/v1.4.0)). It provides propensity calibration, importance-weight diagnostics, cross-fit doubly-robust evaluation, and contextual policy learning with overflow-safe numerical guards.
 
 ## Quick start
 
@@ -20,7 +20,7 @@ Configure the GitHub Packages repository in `settings.xml` (or `pom.xml`) with a
 ```xml
 <dependency>
   <groupId>grind-bandit</groupId>
-  <artifactId>grind-bandit</artifactId>
+  <artifactId>package</artifactId>
   <version>1.4.0</version>
 </dependency>
 ```

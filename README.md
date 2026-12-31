@@ -97,12 +97,12 @@ Logging an attempt also schedules a delayed transfer quiz: a different problem o
 
 ## Package
 
-Use `grind-bandit:grind-bandit` as a standalone zero-runtime-dependency package for contextual bandit scoring, propensity calibration, and doubly-robust off-policy evaluation.
+Use `grind-bandit:package` as a standalone zero-runtime-dependency package for contextual bandit scoring, propensity calibration, and doubly-robust off-policy evaluation.
 
 ```xml
 <dependency>
   <groupId>grind-bandit</groupId>
-  <artifactId>grind-bandit</artifactId>
+  <artifactId>package</artifactId>
   <version>1.4.0</version>
 </dependency>
 ```
