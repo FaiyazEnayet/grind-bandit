@@ -53,6 +53,7 @@ public final class AllTests {
             new Suite("Wave4ExtendedTest", Wave4ExtendedTest::runAll),
             new Suite("Wave5DataPrepReportTest", Wave5DataPrepReportTest::runAll),
             new Suite("StressPropertyTest", StressPropertyTest::runAll),
+            new Suite("BanditInvariantPropertyTest", BanditInvariantPropertyTest::runAll),
             new Suite("CoreParityGoldenTest", CoreParityGoldenTest::runAll),
             new Suite("EvaluationExtTest", EvaluationExtTest::runAll),
             new Suite("SvgExportTest", SvgExportTest::runAll)
