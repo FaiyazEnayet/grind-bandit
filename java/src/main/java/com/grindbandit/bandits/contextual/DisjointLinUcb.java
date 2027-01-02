@@ -74,6 +74,7 @@ public final class DisjointLinUcb {
             throw new IndexOutOfBoundsException("arm=" + arm);
         }
         MathGuards.requireMatchingDimension(context, featureDim, "context");
+        MathGuards.requireFiniteVector(context, "context");
         MathGuards.requireFinite(reward, "reward");
         MatrixOps.addOuterInPlace(designA[arm], context, 1.0);
         VectorOps.axpyInPlace(rewardB[arm], reward, context);
@@ -119,6 +120,7 @@ public final class DisjointLinUcb {
         }
         for (int a = 0; a < numArms; a++) {
             MathGuards.requireMatchingDimension(armContexts[a], featureDim, "armContexts[" + a + "]");
+            MathGuards.requireFiniteVector(armContexts[a], "armContexts[" + a + "]");
         }
     }
 }
