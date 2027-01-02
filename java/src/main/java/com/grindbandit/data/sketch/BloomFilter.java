@@ -25,7 +25,7 @@ public final class BloomFilter {
         long h1 = mix(item, 0x9E3779B97F4A7C15L);
         long h2 = mix(item, 0xBF58476D1CE4E5B9L) | 1L;
         for (int i = 0; i < hashCount; i++) {
-            int idx = (int) Math.floorMod(h1 + i * h2, bitSize);
+            int idx = Math.floorMod(h1 + i * h2, bitSize);
             bits.set(idx);
         }
         inserted++;
@@ -35,7 +35,7 @@ public final class BloomFilter {
         long h1 = mix(item, 0x9E3779B97F4A7C15L);
         long h2 = mix(item, 0xBF58476D1CE4E5B9L) | 1L;
         for (int i = 0; i < hashCount; i++) {
-            int idx = (int) Math.floorMod(h1 + i * h2, bitSize);
+            int idx = Math.floorMod(h1 + i * h2, bitSize);
             if (!bits.get(idx)) return false;
         }
         return true;

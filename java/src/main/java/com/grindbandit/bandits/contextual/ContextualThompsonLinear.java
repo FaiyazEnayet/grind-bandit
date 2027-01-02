@@ -36,6 +36,7 @@ public final class ContextualThompsonLinear {
     }
 
     public double[] sampleTheta(DeterministicRng rng) {
+        MathGuards.requireNonNull(rng, "rng");
         double[] mu = posteriorMean();
         double[][] cov = posteriorCovariance();
         double[][] chol = LinearSolver.cholesky(cov);
@@ -57,6 +58,7 @@ public final class ContextualThompsonLinear {
         double bestScore = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < candidateFeatures.length; i++) {
             MathGuards.requireMatchingDimension(candidateFeatures[i], featureDim, "candidateFeatures[" + i + "]");
+            MathGuards.requireFiniteVector(candidateFeatures[i], "candidateFeatures[" + i + "]");
             double s = VectorOps.dot(thetaTilde, candidateFeatures[i]);
             if (s > bestScore) {
                 bestScore = s;
@@ -72,7 +74,9 @@ public final class ContextualThompsonLinear {
      */
     public double pairwiseWinProbability(double[] phiI, double[] phiJ) {
         MathGuards.requireMatchingDimension(phiI, featureDim, "phiI");
+        MathGuards.requireFiniteVector(phiI, "phiI");
         MathGuards.requireMatchingDimension(phiJ, featureDim, "phiJ");
+        MathGuards.requireFiniteVector(phiJ, "phiJ");
         double[] d = VectorOps.sub(phiI, phiJ);
         double[] mu = posteriorMean();
         double meanDiff = VectorOps.dot(mu, d);
@@ -85,6 +89,7 @@ public final class ContextualThompsonLinear {
 
     public void update(double[] features, double reward) {
         MathGuards.requireMatchingDimension(features, featureDim, "features");
+        MathGuards.requireFiniteVector(features, "features");
         MathGuards.requireFinite(reward, "reward");
         MatrixOps.addOuterInPlace(precisionB, features, 1.0);
         VectorOps.axpyInPlace(rewardF, reward, features);

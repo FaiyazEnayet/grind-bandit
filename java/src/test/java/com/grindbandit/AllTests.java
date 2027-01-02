@@ -32,6 +32,7 @@ public final class AllTests {
             new Suite("PipelineIoTest", PipelineIoTest::runAll),
             new Suite("SlateBanditsTest", SlateBanditsTest::runAll),
             new Suite("ContextualBanditsTest", ContextualBanditsTest::runAll),
+            new Suite("ContextualInputValidationTest", ContextualInputValidationTest::runAll),
             new Suite("MlTest", MlTest::runAll),
             new Suite("ExperimentTest", ExperimentTest::runAll),
             new Suite("PolicyGuardsTest", PolicyGuardsTest::runAll),

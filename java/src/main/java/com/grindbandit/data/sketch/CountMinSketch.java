@@ -52,6 +52,6 @@ public final class CountMinSketch {
         h ^= (h >>> 33);
         h *= 0xff51afd7ed558ccdL;
         h ^= (h >>> 33);
-        return (int) (Math.floorMod(h, width));
+        return Math.floorMod(h, width);
     }
 }
