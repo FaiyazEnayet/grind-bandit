@@ -30,6 +30,7 @@ public final class AllTests {
             new Suite("TimeseriesTest", TimeseriesTest::runAll),
             new Suite("AnalyticsTest", AnalyticsTest::runAll),
             new Suite("PipelineIoTest", PipelineIoTest::runAll),
+            new Suite("StateSerializerHardeningTest", StateSerializerHardeningTest::runAll),
             new Suite("SlateBanditsTest", SlateBanditsTest::runAll),
             new Suite("ContextualBanditsTest", ContextualBanditsTest::runAll),
             new Suite("ContextualInputValidationTest", ContextualInputValidationTest::runAll),
